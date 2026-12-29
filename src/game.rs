@@ -1,4 +1,4 @@
-//! The game's command line: play, check, shaders and setup.
+//! The game's command line: play, check, shaders, setup and benchmark.
 
 use std::collections::BTreeSet;
 use std::ffi::{OsStr, OsString};
@@ -13,6 +13,7 @@ use clap::{Parser, ValueEnum};
 use indexmap::IndexMap;
 use rustix::thread::{CpuSet, sched_getaffinity, sched_setaffinity};
 
+use crate::benchmark;
 use crate::folders::Folders;
 use crate::logs::pattern;
 use crate::options::{self, Options};
@@ -77,6 +78,7 @@ pub enum Action {
     Check,
     Shaders,
     Setup,
+    Benchmark,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, ValueEnum)]
@@ -365,6 +367,15 @@ impl<'a> Session<'a> {
         };
         let usable = saves == Saves::Private || save_dir.join("saves").is_dir();
         require(usable, "PengVIn saves missing. Select the private copy in Saves.")?;
+        let save_dir = if args.command == Action::Benchmark {
+            let copy = local
+                .join("benchmark-saves")
+                .join(save_dir.file_name().unwrap_or_default());
+            benchmark::prepare(&save_dir, &copy)?;
+            copy
+        } else {
+            save_dir
+        };
         let mut flags: Vec<OsString> = vec![
             "--config".into(),
             config.into(),
@@ -478,6 +489,21 @@ impl<'a> Session<'a> {
             .run(&self.core, &self.arguments(&["shaders"], after))
     }
 
+    /// PengVIn's route through the city, with a copy of the save. The report is kept with the logs.
+    fn benchmark(&self) -> Outcome {
+        println!("The benchmark can freeze or restart the PC, like the game. Save other work first.");
+        let folder = self.folders.logs().join("benchmarks");
+        fs::create_dir_all(&folder)?;
+        let report = folder.join(chrono::Utc::now().format("%Y%m%d-%H%M%S.json").to_string());
+        let _profile = performance(self.folders);
+        let _recording = Recording::start(self.folders);
+        let mut arguments = self.arguments(&["benchmark"], &["--allow-fg", "--export"]);
+        arguments.push(report.clone().into());
+        self.programs.run(&self.core, &arguments)?;
+        println!("Benchmark report: {}", report.display());
+        Ok(())
+    }
+
     fn play(&self) -> Outcome {
         println!("PengVIn NVIDIA preview can freeze or restart the PC. Save other work before playing.");
         // Ctrl+C also reaches the game. Wait for it to close, or stop on a second one.
@@ -575,6 +601,7 @@ pub fn run(folders: &Folders, args: &Arguments) -> Outcome {
         Action::Check => session.check(),
         Action::Shaders => session.shaders(args.first_uses),
         Action::Setup => session.setup(),
+        Action::Benchmark => session.benchmark(),
     }
 }
 

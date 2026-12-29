@@ -40,6 +40,7 @@ Closing the window during play or a task minimizes it instead. Preferences live 
 | `./vi check` | Verify NVK, resolve the launch plan and bind the local game and DLLs |
 | `./vi shaders --first-uses` | Prepare shaders from recorded first uses without starting the game |
 | `./vi shaders` | Populate the native shader cache without launching gameplay |
+| `./vi benchmark` | Drive PengVIn's fixed route for 150 s and save a report in `.local/logs/benchmarks` |
 | `./overpass report` | Summarize recent logs after a run |
 | `./overpass telemetry [CSV]` | Per-minute temperatures, clocks, throttling and memory of the last session |
 | `./test.sh` | Run controller and app tests and verify both native profiles |
@@ -99,6 +100,13 @@ Use `./vi --fixed` to compare with the menu setting alone. Search native logs
 for `RTX8 texture streaming` and `RTX8 texture limit changed`. On AC power,
 `vi` asks the Linux power profiles service for performance while playing
 and releases the request on exit. Set `VI_POWER=off` to leave it alone.
+
+**Measuring a setting.** `./vi benchmark --option KEY=VALUE` changes one setting for one run.
+Run it once with and once without, and repeat, because two equal runs also differ a little.
+It takes over the screen for about four minutes and starts the real game, so it can freeze
+the PC in the same way. It never writes to your saves: the first run copies the newest one to
+`.local/benchmark-saves`, and later runs start from that copy. Delete that folder to use a
+newer save.
 
 Each session also records CPU, memory and GPU sensors every 2 s in `.local/logs/telemetry/`
 (last 30 sessions). `./overpass telemetry` also shows how long programs waited for a free

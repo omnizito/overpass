@@ -150,7 +150,10 @@ pub fn sessions(folder: &Path) -> Vec<Session> {
     let mut paths: Vec<_> = entries
         .filter(|path| {
             let name = path.file_name().unwrap_or_default().to_string_lossy();
-            name.starts_with("20") && name.ends_with(".log") && !name.ends_with(".kernel.log")
+            name.starts_with("20")
+                && name.get(8..9) == Some("-")
+                && name.ends_with(".log")
+                && !name.ends_with(".kernel.log")
         })
         .collect();
     paths.sort_by(|a, b| b.cmp(a));

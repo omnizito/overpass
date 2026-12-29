@@ -2,6 +2,7 @@
 
 pub mod app;
 pub mod archive;
+pub mod benchmark;
 pub mod folders;
 pub mod game;
 pub mod logs;

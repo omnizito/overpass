@@ -43,6 +43,7 @@ puts a desktop app around it.
   card, so it takes no video memory from the game.
 - **Play** shows whether the game is ready, and says what to fix if it is not.
 - **Graphics** has search, two presets, your own profiles, and a way to undo each change.
+- **Setup** can add the game to PengVIn's CPU priority service, which also keeps it out of swap.
 - **Sessions** records frame rate, temperatures, clock speeds and GPU errors, and compares two sessions.
 - **Saves** makes and verifies backups.
 - **Updates** install themselves only after they build and pass their tests here, and you can go back.
@@ -69,13 +70,20 @@ Quality, 2× frame generation and ray tracing off.
 | 26 minutes | DLSS Full | 34.8 | 60.5 |
 
 *Real* leaves out the generated frames. The sessions covered different places, so they do not
-compare Lite with Full.
+compare Lite with Full. The built-in benchmark, which drives the same route every time, does:
+
+| Settings | Real FPS, median | Shown FPS, median |
+| --- | --- | --- |
+| DLSS Quality, Full | 30 | 59 |
+| DLSS Quality, Lite | 32 | 63 |
+| DLSS Balanced, Lite | 35 | 71 |
 
 Known problems:
 
 - The crash guard has held for two sessions. That is **not enough to call the crash fixed**.
-- The newest texture limits are tested against recorded sessions, but not yet played.
-- Frame rate fell to 10-16 FPS at the end of the long session, for an unknown reason.
+- The newest texture limits held in the benchmark, but not yet in a long session.
+- Shaders that are not prepared cause pauses of up to a second. Prepare **all** of them once.
+- Frame rate fell to 10-16 FPS at the end of the long session. The cause is still unknown.
 
 [Tests and measurements](docs/TESTING.md) has the details.
 
@@ -113,7 +121,8 @@ This builds the app, downloads PengVIn's source, applies the changes, builds it 
 driver used only by Overpass, and adds **Overpass** to the application menu. The first build takes
 a while. If something is missing, install it and run the same command again.
 
-Then open **Overpass**, go to **Setup → Prepare shaders** to reduce stutter, and press **Play**.
+Then open **Overpass**, go to **Setup → Prepare shaders**, choose **All shaders** to avoid stutter, and
+press **Play**. Preparing all of them can take hours.
 
 There is no ready-made program to download, because each build is made for the CPU of its own PC.
 

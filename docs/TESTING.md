@@ -20,7 +20,42 @@ The two sessions covered different places, so they do not compare Lite with Full
 - In heavy scenes of the short session the GPU was the limit, 91-99% busy. Frame rate
   followed the number of draw calls, not the CPU clock, even with the CPU at 90-100 °C.
 - At the end of the long session base FPS fell to 10-16 for its last minutes. The cause is unknown.
-- The short session had two pauses of 0.8-0.9 s.
+- The short session had two pauses of 0.8-0.9 s, explained below.
+
+## Benchmark
+
+`./vi benchmark` drives the same 150 s route each time, from a copy of the same save. These
+runs used 1080p, 2x frame generation and ray tracing at its minimum. Each row changes only
+what it names.
+
+| Settings | Runs | Real FPS, median | 1% low | Shown FPS, median |
+| --- | --- | --- | --- | --- |
+| DLSS Quality, Full | 3 | 29.7, 30.4, 29.8 | 11.7, 14.4, 15.0 | 57, 61, 59 |
+| DLSS Quality, **Lite** | 2 | 32.1, 31.4 | 15.3, 15.9 | 64, 62 |
+| DLSS **Balanced**, Full | 2 | 33.4, 32.9 | 15.5, 15.7 | 65, 67 |
+| DLSS **Balanced**, **Lite** | 1 | 34.7 | 17.2 | 71 |
+
+- Lite gives about 6% more real FPS than Full, Balanced about 11% more than Quality, and
+  both together about 16%. Picture quality was not compared.
+- Equal runs differ by up to 0.7 FPS, so smaller differences mean nothing here.
+- None of these runs lost the GPU. They are too short to say anything about the hang below.
+
+## Stutter
+
+Pauses came from **shaders compiled during play**. In the short session, the pauses of 881 and
+804 ms match shaders that took 889 and 840 ms to compile. In the first benchmark, two shaders were
+compiled on the way and the longest frame took 609 ms. In the next two equal runs they were
+ready, and no frame took more than 100 ms.
+
+**Setup → Prepare shaders → All shaders** compiles them before you play. It has to be repeated
+after a driver change.
+
+## The late drop to 10-16 FPS
+
+Still unexplained. The graphics card was only 70% busy during it, so the processor side held
+the game back, and it began within a second of closing the map. That session has no sensor
+log. New sessions record clock speeds, swap, and how long programs wait for a CPU or for
+memory, so that the next one can be explained.
 
 ## GPU hangs with DLSS frame generation
 
@@ -35,8 +70,9 @@ so **this is not a confirmed fix**.
 Detail used to drop during loading and never come back. The limits now come from measured
 sessions, in which free memory settled at 550-700 MiB. Replaying the memory readings of
 three sessions lowers detail for 0 of 26, 13 of 69 and 11 of 52 minutes. Those sessions ran
-with reduced textures, so real play will use more memory. **The new limits have not been
-played yet.**
+with reduced textures, so real play uses more memory. In all eight benchmark runs above, full
+detail stayed on, with about 600 MiB free and never less than about 390. A long session with
+the new limits has not been played yet.
 
 ## Automatic tests
 
