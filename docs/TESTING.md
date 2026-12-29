@@ -40,6 +40,22 @@ what it names.
 - Equal runs differ by up to 0.8 FPS, so smaller differences mean nothing here.
 - None of these runs lost the GPU. They are too short to say anything about the hang below.
 
+## Graphics card held at 30 W
+
+In some runs, the graphics card's power limit falls from 90 W to 30 W and stays there, for a
+minute or for the whole run. Its clock then falls from 2535 to about 1700 MHz. With equal
+settings, a run held at 30 W almost throughout had a median of 21 real FPS, and one without it
+28.
+
+The cause is unknown. These did **not** prevent it: limiting the CPU to 45 W, asking for the
+performance profile before the game starts, and stopping `nvidia-powerd`. Once, while the card
+was held, switching the power profile and restarting `nvidia-powerd` did not release it. Owners
+of other Lenovo laptops report similar limits, so the laptop's firmware is a suspect. The sensor
+log shows it in the `gpu_limit_w` column.
+
+CPU priority showed no clear change in FPS. Two of its four runs ended early, and one was held
+at 30 W.
+
 ## Stutter
 
 Pauses came from **shaders compiled during play**. In the short session, the pauses of 881 and

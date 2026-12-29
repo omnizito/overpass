@@ -82,6 +82,7 @@ Known problems:
 
 - The crash guard has held for two sessions. That is **not enough to call the crash fixed**.
 - The newest texture limits held in the benchmark, but not yet in a long session.
+- The test laptop sometimes holds its graphics card at 30 W, which costs about a quarter of the FPS.
 - Shaders that are not prepared cause pauses of up to a second. Prepare **all** of them once.
 - Frame rate fell to 10-16 FPS at the end of the long session. The cause is still unknown.
 

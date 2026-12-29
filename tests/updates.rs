@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::Write;
 use std::os::unix::fs::symlink;
+use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::thread;
@@ -16,8 +17,19 @@ use tempfile::TempDir;
 const INSTALL: &str = r#"#!/bin/bash
 cd "$(dirname "$0")"
 [ -e ../offline ] && exit 20
+[ -e "$RAD_HOME/bin/rad" ] && "$RAD_HOME/bin/rad" node start
 git rev-parse releases
 git log -z --first-parent --format='%H%x09%cs%x09%s%x09%B' releases --
+"#;
+/// Radicle, whose node keeps running in the background.
+const RAD: &str = r#"#!/bin/bash
+echo "$2" >> "$PROJECT/rad.log"
+socket=$RAD_HOME/node/control.sock
+[ "$2" = stop ] && { kill "$(cat "$RAD_HOME/pid")"; rm "$socket"; exit; }
+[ -S "$socket" ] && exit
+setsid python3 -c 'import socket, sys, time; s = socket.socket(socket.AF_UNIX); s.bind(sys.argv[1]); s.listen(); time.sleep(60)' "$socket" < /dev/null > /dev/null 2>&1 &
+echo $! > "$RAD_HOME/pid"
+for i in {1..100}; do [ -S "$socket" ] && break; sleep 0.05; done
 "#;
 const CARGO: &str = r#"#!/bin/bash
 echo "$1" >> "$PROJECT/cargo.log"
@@ -468,6 +480,21 @@ fn check_only_announces() {
     let changes = project.versions.available().unwrap().changes.unwrap();
     assert!(changes.contains(&"Better two.".to_owned()));
     assert_eq!(project.in_use(), is("one", &project.first));
+}
+
+#[test]
+fn stops_only_the_radicle_it_started() {
+    let project = Project::new();
+    for folder in ["none/bin", "none/node"] {
+        fs::create_dir_all(project.root.join(folder)).unwrap();
+    }
+    executable(&project.root.join("none/bin/rad"), RAD);
+    project.update(&["check"], 0);
+    assert_eq!(project.calls("rad.log"), ["start", "stop"]);
+    // One that was already running stays.
+    let _node = UnixListener::bind(project.root.join("none/node/control.sock")).unwrap();
+    project.update(&["check"], 0);
+    assert_eq!(project.calls("rad.log"), ["start", "stop", "start"]);
 }
 
 #[test]

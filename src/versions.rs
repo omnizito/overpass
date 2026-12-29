@@ -9,6 +9,7 @@ use std::ffi::{OsStr, OsString};
 use std::fs::{self, File, TryLockError};
 use std::io::{self, Read, Write};
 use std::os::unix::fs::PermissionsExt;
+use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{ChildStderr, Command, Stdio};
@@ -563,6 +564,32 @@ impl Versions {
         command
     }
 
+    fn radicle(&self) -> PathBuf {
+        let radicle = self.folders.vars.get(OsStr::new("RAD_HOME")).map(PathBuf::from);
+        radicle.unwrap_or_else(|| self.folders.home.join(".radicle"))
+    }
+
+    /// Whether the program that connects to Radicle answers.
+    fn node_runs(&self) -> bool {
+        UnixStream::connect(self.radicle().join("node/control.sock")).is_ok()
+    }
+
+    /// PengVIn's installer leaves it running, where it would take CPU time from the game.
+    fn stop_node(&self) {
+        let own = self.radicle().join("bin/rad");
+        let program = if own.is_file() { own } else { "rad".into() };
+        let mut command = Command::new(program);
+        command
+            .args(["node", "stop"])
+            .env_clear()
+            .envs(&self.folders.vars);
+        command
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        let _ = command.status();
+    }
+
     /// Bring in a commit whose signature the installer has verified.
     fn fetch(&self, commit: &str) -> Result {
         let native = &self.native;
@@ -570,9 +597,7 @@ impl Versions {
         if self.finish(&Step::new(have, "").quiet())?.0 == 0 {
             return Ok(());
         }
-        let radicle = self.folders.vars.get(OsStr::new("RAD_HOME")).map(PathBuf::from);
-        let radicle = radicle.unwrap_or_else(|| self.folders.home.join(".radicle"));
-        let radicle = radicle.join("storage/z2K8fticzSEZb5PF9YDFk2GHY3V3b");
+        let radicle = self.radicle().join("storage/z2K8fticzSEZb5PF9YDFk2GHY3V3b");
         for store in [self.home.join("data/PengVIn/mirrors/radicle"), radicle] {
             if store.is_dir() {
                 let args = [
@@ -1016,7 +1041,12 @@ impl Versions {
 
     /// Do one command and say how it went. Returns the exit code.
     pub fn perform(&self, name: Action, commit: &str) -> u8 {
-        match self.command(name, commit) {
+        let ran = self.node_runs();
+        let result = self.command(name, commit);
+        if !ran && self.node_runs() {
+            self.stop_node();
+        }
+        match result {
             Ok(()) => {}
             Err(Trouble::Stopped) => {
                 println!("{}", Trouble::Stopped);
