@@ -1,0 +1,9 @@
+#!/usr/bin/env python3
+"""Update the local PengVIn build, or go back to an earlier one."""
+
+import sys
+
+from ui.versions import main
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

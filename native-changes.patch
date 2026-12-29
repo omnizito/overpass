@@ -1,0 +1,366 @@
+diff --git a/apps/pengvin/src/run/console/observe.rs b/apps/pengvin/src/run/console/observe.rs
+index 366a6319..bc0e36de 100644
+--- a/apps/pengvin/src/run/console/observe.rs
++++ b/apps/pengvin/src/run/console/observe.rs
+@@ -23,6 +23,8 @@ fn memory(_: &Registry, args: &[String]) -> Outcome {
+     // Streamed textures the card reads from its own memory. A block the pager had to take
+     // back reads from RAM until the title lets its chunks go, so a lower figure here after a
+     // change is frame rate lost for the rest of the run.
++    result["texture_drop"] = json!(pengvin_game::mips::effective_texture_drop());
++    result["requested_texture_drop"] = json!(pengvin_game::mips::texture_detail());
+     let pager = pengvin_gpu::pager_vram::counts();
+     result["pager"] = json!({
+         "pressure": format!("{:?}", pager.pressure).to_lowercase(),
+diff --git a/apps/pengvin/src/run/driver.rs b/apps/pengvin/src/run/driver.rs
+index f4ed5212..586741fb 100644
+--- a/apps/pengvin/src/run/driver.rs
++++ b/apps/pengvin/src/run/driver.rs
+@@ -296,7 +296,8 @@ impl Driver {
+     pub fn queues_in_turns(&self, settings: &Settings, gpus: &[Gpu]) -> bool {
+         self.nvk_offers_nvx(settings)
+             && settings.prepare_dlssg()
+-            && !self.nvk_on_nvidia(settings, gpus)
++            // RTX8 fork: also on NVIDIA's kernel driver. Upstream leaves it out there, but run 20261228-200840-77124 lost
++            // an RTX 4060 on 620.85.02 in the same DLSS kernel. NVK gives the second channel a group of its own on RM too.
+             && matches!(self.architecture(settings, gpus), Some(Architecture::Ampere | Architecture::Ada))
+             && crate::settings::switched(settings, self, &QUEUES_IN_TURNS)
+     }
+diff --git a/apps/pengvin/src/stream_pager.rs b/apps/pengvin/src/stream_pager.rs
+index 38239641..c9fabdec 100644
+--- a/apps/pengvin/src/stream_pager.rs
++++ b/apps/pengvin/src/stream_pager.rs
+@@ -5,6 +5,7 @@ mod external;
+ mod held;
+ pub(crate) mod ledger;
+ mod lifetimes;
++mod rtx8;
+ pub(crate) mod startup;
+ mod title_writes;
+ pub(crate) mod vram;
+diff --git a/apps/pengvin/src/stream_pager/rtx8.rs b/apps/pengvin/src/stream_pager/rtx8.rs
+new file mode 100644
+index 00000000..f3e3dc4a
+--- /dev/null
++++ b/apps/pengvin/src/stream_pager/rtx8.rs
+@@ -0,0 +1,200 @@
++//! Local Linux/NVIDIA fork. Run the controller on the existing trim thread, never
++//! on a draw or an asset request. Memory amounts here are MiB, time is in ms.
++//! This is an upper bound on detail for new world requests, not a hard VRAM cap.
++#[derive(Clone, Copy, Debug)]
++pub(super) struct Sample {
++    pub free: u64,
++    pub waiting: u64,
++    pub evicted: u64,
++    pub host_short: bool,
++}
++
++// PengVIn fills the card and keeps about 245 MiB free itself. On an 8 GiB card, play settles
++// at 550-700 MiB free. The slowest minutes measured had about 250. So low memory starts just
++// above PengVIn's own reserve, and recovery just below normal play.
++const LOW: u64 = 320;
++const LOW_WHILE_WAITING: u64 = 512;
++const RECOVERED: u64 = 480;
++const RECOVERED_FROM_CRITICAL: u64 = 384;
++/// Loading passes through low readings that end by themselves.
++const DROP_AFTER: u64 = 4000;
++const RECOVER_AFTER: u64 = 15000;
++/// A drop this soon after a recovery means that full detail does not fit here.
++const TOO_SOON: u64 = 120_000;
++const LONGEST_WAIT: u64 = 240_000;
++
++impl Sample {
++    fn demand(self) -> u8 {
++        if self.free < 128 || self.evicted >= 192 || (self.host_short && self.free < LOW) {
++            2
++        } else if self.free < LOW || self.evicted >= 32 || self.host_short
++            || (self.free < LOW_WHILE_WAITING && self.waiting >= 64)
++        {
++            1
++        } else {
++            0
++        }
++    }
++
++    fn recovered(self, level: u8) -> bool {
++        !self.host_short && self.evicted < 8 && self.waiting < 32
++            && self.free >= if level == 2 { RECOVERED_FROM_CRITICAL } else { RECOVERED }
++    }
++}
++
++pub(super) struct Controller {
++    level: u8,
++    pending: Option<(u8, u64)>,
++    last: Option<u64>,
++    low_since: Option<u64>,
++    /// When full detail last came back, and how long the next recovery has to wait.
++    restored: Option<u64>,
++    wait: u64,
++}
++
++impl Default for Controller {
++    fn default() -> Self {
++        Self { level: 0, pending: None, last: None, low_since: None, restored: None, wait: RECOVER_AFTER }
++    }
++}
++
++impl Controller {
++    /// A pause, a missing sample or a reversal invalidates accumulated evidence.
++    /// Drop detail under sustained pressure, then recover one level at a time.
++    pub fn tick(&mut self, ms: u64, sample: Option<Sample>) -> Option<u8> {
++        if self.last.replace(ms).is_some_and(|last| ms.saturating_sub(last) > 1250 || ms < last) {
++            self.pending = None;
++            self.low_since = None;
++        }
++        let Some(s) = sample else {
++            self.low_since = None;
++            self.pending = None;
++            return None;
++        };
++        let wanted = s.demand();
++        // Alternating low and critical readings still count as sustained
++        // low memory even if neither threshold is crossed continuously.
++        if self.level == 0 && wanted > 0 {
++            if ms.saturating_sub(*self.low_since.get_or_insert(ms)) >= DROP_AFTER {
++                return Some(self.change(ms, 1));
++            }
++        } else {
++            self.low_since = None;
++        }
++        let (target, delay) = if wanted > self.level {
++            (wanted, if wanted == 2 { 500 } else { DROP_AFTER })
++        } else if self.level > 0 && s.recovered(self.level) {
++            (self.level - 1, if self.level == 2 { 6000 } else { self.wait })
++        } else {
++            self.pending = None;
++            return None;
++        };
++        if let Some((next, since)) = self.pending && next == target {
++            if ms.saturating_sub(since) >= delay {
++                return Some(self.change(ms, target));
++            }
++        } else {
++            self.pending = Some((target, ms));
++        }
++        None
++    }
++
++    fn change(&mut self, ms: u64, level: u8) -> u8 {
++        if level == 0 {
++            self.restored = Some(ms);
++        } else if self.level == 0 {
++            // Wait longer each time instead of moving textures back and forth.
++            self.wait = match self.restored {
++                Some(at) if ms.saturating_sub(at) < TOO_SOON => (self.wait * 2).min(LONGEST_WAIT),
++                _ => RECOVER_AFTER,
++            };
++        }
++        self.pending = None;
++        self.low_since = None;
++        self.level = level;
++        level
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    fn at(free: u64) -> Sample {
++        Sample { free, evicted: 0, waiting: 0, host_short: false }
++    }
++    /// Feed one reading for a while, and return the last change with its time.
++    fn hold(c: &mut Controller, ms: &mut u64, length: u64, sample: Sample) -> Option<(u64, u8)> {
++        let (start, mut change) = (*ms, None);
++        while *ms < start + length {
++            change = c.tick(*ms, Some(sample)).map(|level| (*ms - start, level)).or(change);
++            *ms += 250;
++        }
++        change
++    }
++    #[test]
++    fn ignores_bursts_pauses_and_missing_data() {
++        let mut c = Controller::default();
++        for (t, reading) in [(0, Some(at(0))), (250, None), (500, Some(at(0))),
++                             (750, Some(at(700))), (1000, Some(at(0))), (5000, Some(at(0)))] {
++            assert_eq!(c.tick(t, reading), None);
++        }
++        assert_eq!(c.tick(5500, Some(at(0))), Some(2));
++    }
++    #[test]
++    fn alternating_pressure_still_reacts() {
++        let mut c = Controller::default();
++        for t in (0..DROP_AFTER).step_by(250) {
++            assert_eq!(c.tick(t, Some(at(if t % 500 == 0 { 0 } else { 300 }))), None);
++        }
++        assert_eq!(c.tick(DROP_AFTER, Some(at(300))), Some(1));
++    }
++    #[test]
++    fn loading_and_normal_play_keep_full_detail() {
++        let (mut c, mut ms) = (Controller::default(), 0);
++        // The readings that lowered detail in three real sessions, all while loading.
++        for (free, waiting) in [(871, 102), (897, 150), (458, 40)] {
++            assert_eq!(hold(&mut c, &mut ms, 20000, Sample { waiting, ..at(free) }), None);
++        }
++        assert_eq!(hold(&mut c, &mut ms, 3500, at(250)), None);
++        for free in [447, 506, 619, 749] {
++            assert_eq!(hold(&mut c, &mut ms, 60000, at(free)), None);
++        }
++    }
++    #[test]
++    fn recovers_in_normal_play_but_not_under_pressure() {
++        let (mut c, mut ms) = (Controller::default(), 0);
++        assert_eq!(hold(&mut c, &mut ms, 5000, at(250)), Some((DROP_AFTER, 1)));
++        assert_eq!(hold(&mut c, &mut ms, 60000, at(450)), None);
++        assert_eq!(hold(&mut c, &mut ms, 20000, at(560)), Some((RECOVER_AFTER, 0)));
++    }
++    #[test]
++    fn waits_longer_when_full_detail_does_not_fit() {
++        let (mut c, mut ms) = (Controller::default(), 0);
++        let mut waits = Vec::new();
++        for _ in 0..6 {
++            assert_eq!(hold(&mut c, &mut ms, 5000, at(250)), Some((DROP_AFTER, 1)));
++            waits.push(hold(&mut c, &mut ms, 241_000, at(600)).unwrap().0);
++            // Come back to pressure shortly after each recovery.
++            c.restored = Some(ms);
++        }
++        assert_eq!(waits, [15000, 30000, 60000, 120_000, 240_000, 240_000]);
++        assert_eq!(hold(&mut c, &mut ms, TOO_SOON, at(600)), None);
++        hold(&mut c, &mut ms, 5000, at(250));
++        assert_eq!(hold(&mut c, &mut ms, 20000, at(600)), Some((RECOVER_AFTER, 0)));
++    }
++    #[test]
++    fn recovers_one_step_at_a_time() {
++        let (mut c, mut ms) = (Controller::default(), 0);
++        assert_eq!(hold(&mut c, &mut ms, 750, Sample { evicted: 200, ..at(1600) }), Some((500, 2)));
++        assert_eq!(hold(&mut c, &mut ms, 6250, at(400)), Some((6000, 1)));
++        assert_eq!(hold(&mut c, &mut ms, 30000, at(400)), None);
++        assert_eq!(hold(&mut c, &mut ms, 15250, at(600)), Some((RECOVER_AFTER, 0)));
++    }
++    #[test]
++    fn protects_geometry_and_host() {
++        assert_eq!(Sample { waiting: 90, ..at(500) }.demand(), 1);
++        assert_eq!(Sample { waiting: 90, ..at(900) }.demand(), 0);
++        assert_eq!(Sample { host_short: true, ..at(300) }.demand(), 2);
++        assert_eq!(Sample { host_short: true, ..at(1300) }.demand(), 1);
++    }
++}
+diff --git a/apps/pengvin/src/stream_pager/startup.rs b/apps/pengvin/src/stream_pager/startup.rs
+index a17490d3..e7c93bb5 100644
+--- a/apps/pengvin/src/stream_pager/startup.rs
++++ b/apps/pengvin/src/stream_pager/startup.rs
+@@ -533,6 +533,23 @@ fn start_vram_reclaimer(runtime: &'static Runtime, pager_card: bool) {
+     }
+ }
+ 
++// Combine the per-process Vulkan budget with global free VRAM when the
++// kernel exports it. Neither source can increase the other's allowance.
++fn rtx8_sample(host_short: bool) -> Option<super::rtx8::Sample> {
++    let (used, budget) = pengvin_gpu::device_budget()?;
++    let card = pengvin_gpu::refresh_budget();
++    let mut free = budget.saturating_sub(used);
++    if card.vram_total > 0 {
++        free = free.min(card.vram_total.saturating_sub(card.vram_used));
++    }
++    Some(super::rtx8::Sample {
++        free: free >> 20,
++        waiting: pengvin_gpu::um::geometry_waiting() >> 20,
++        evicted: card.evicted_vram >> 20,
++        host_short,
++    })
++}
++
+ fn start_trimmer() {
+     let spawned = std::thread::Builder::new()
+         .name("pengvin-pager-trim".into())
+@@ -543,6 +560,15 @@ fn start_trimmer() {
+                 }
+                 std::thread::sleep(std::time::Duration::from_millis(50));
+             };
++            let adaptive = !runtime.integrated
++                && std::env::var_os("VI_ADAPTIVE_MIPS").as_deref() != Some(std::ffi::OsStr::new("0"))
++                && pengvin_gpu::device_vendor_id() == Some(pengvin_core::gpu::NVIDIA)
++                && pengvin_core::gpu::nvidia::plan()
++                    .is_some_and(|p| (7 << 30..=9 << 30).contains(&p.vram_bytes));
++            let started = std::time::Instant::now();
++            let mut next = 0;
++            let mut controller = super::rtx8::Controller::default();
++            tracing::info!(adaptive, "RTX8 texture streaming");
+             let over = |target_tenths: usize| {
+                 let owner = super::held::hold(Holder::Trim, &runtime.owner);
+                 owner.as_ref().is_some_and(|owner| {
+@@ -555,6 +581,18 @@ fn start_trimmer() {
+                 let over_cap = over(10);
+                 let ram_short = crate::shared_memory::ram_short();
+                 let gtt_short = crate::shared_memory::gtt_short();
++                if adaptive {
++                    let ms = started.elapsed().as_millis() as u64;
++                    if ms >= next {
++                        next = ms + 250;
++                        let sample = rtx8_sample(ram_short || gtt_short);
++                        if let Some(drop) = controller.tick(ms, sample) {
++                            pengvin_game::mips::set_pressure_drop(drop);
++                            tracing::info!(?sample, drop, effective = pengvin_game::mips::effective_texture_drop(),
++                                "RTX8 texture limit changed");
++                        }
++                    }
++                }
+                 let (limit, ram_short) = if over_cap {
+                     (0, false)
+                 } else if ram_short || gtt_short {
+diff --git a/crates/pengvin-game/src/mips.rs b/crates/pengvin-game/src/mips.rs
+index 7b15fc93..746710ac 100644
+--- a/crates/pengvin-game/src/mips.rs
++++ b/crates/pengvin-game/src/mips.rs
+@@ -89,6 +89,18 @@ pub fn moving() -> f32 {
+ /// The top levels every streamed texture goes without: 0 full detail, 1 half its size, 2 a quarter.
+ static DETAIL_DROP: AtomicU8 = AtomicU8::new(0);
+ 
++// Separate from the menu preference. The runtime can temporarily lower
++// detail without writing a transient value to the player's profile.
++static PRESSURE_DROP: AtomicU8 = AtomicU8::new(0);
++
++pub fn set_pressure_drop(drop: u8) {
++    PRESSURE_DROP.store(drop.min(2), Ordering::Relaxed);
++}
++
++pub fn effective_texture_drop() -> u8 {
++    texture_detail().max(PRESSURE_DROP.load(Ordering::Relaxed))
++}
++
+ /// `display.texture_detail`: requests the title makes from now on ask for `drop` fewer top levels.
+ pub fn set_texture_detail(drop: u8) {
+     DETAIL_DROP.store(drop.min(2), Ordering::Relaxed);
+diff --git a/crates/pengvin-game/src/mips/residency.rs b/crates/pengvin-game/src/mips/residency.rs
+index 84bb4e87..8e51552d 100644
+--- a/crates/pengvin-game/src/mips/residency.rs
++++ b/crates/pengvin-game/src/mips/residency.rs
+@@ -747,7 +747,7 @@ impl At {
+ /// less the levels [`set_texture_detail`] drops from a request of [`LOWERED_GROUP`]. Every request's code is clamped to
+ /// it, so a texture asks for, holds and counts that many fewer top levels; one that has no levels to spare keeps its smallest.
+ pub(super) extern "win64" fn top_detail(request: u32) -> u32 {
+-    top_detail_with(at(), request, DETAIL_DROP.load(Ordering::Relaxed))
++    top_detail_with(at(), request, effective_texture_drop())
+ }
+ 
+ fn top_detail_with(t: &At, request: u32, detail_drop: u8) -> u32 {
+diff --git a/crates/pengvin-game/tests/rtx8.rs b/crates/pengvin-game/tests/rtx8.rs
+new file mode 100644
+index 00000000..15f933b5
+--- /dev/null
++++ b/crates/pengvin-game/tests/rtx8.rs
+@@ -0,0 +1,16 @@
++use pengvin_game::mips::{
++    effective_texture_drop, set_pressure_drop, set_texture_detail, texture_detail,
++};
++
++#[test]
++fn adaptive_detail_respects_every_menu_level_and_does_not_persist() {
++    for menu in [0, 1, 2, 255] {
++        set_texture_detail(menu);
++        for pressure in [0, 1, 2, 255, 1, 0] {
++            set_pressure_drop(pressure);
++            assert_eq!(texture_detail(), menu.min(2));
++            assert_eq!(effective_texture_drop(), menu.max(pressure).min(2));
++        }
++        assert_eq!(effective_texture_drop(), texture_detail());
++    }
++}

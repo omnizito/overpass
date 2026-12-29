@@ -1,0 +1,43 @@
+[driver]
+vulkan = "nvk"
+
+[title]
+console = "series-s"
+fast_simulation = true
+skip_press_play = true
+first_person = false
+add_ons = false
+
+[display]
+output = "1920x1080"
+upscaler = "dlss"
+dlss_preset = "k"
+upscaler_quality = "balanced"
+frame_interval = 0.0
+menu_frame_rate = "30"
+frame_generation = "off"
+frame_start = "off"
+frame_latency = 2
+ray_tracing = "off"
+texture_detail = "full"
+perf_hud = "mini"
+heat_haze = false
+depth_of_field = false
+
+[graphics]
+preset = "series_s"
+lod_scale = 0.8
+grass_lod = 0.6
+max_tex_upgrades_per_frame = 3
+shadow_soft_shadows = "medium"
+manual_mip_bias = -0.5
+motion_blur = false
+volumetrics_raymarch_quality = "low"
+water_reflection_res_x = 512
+water_reflection_res_y = 256
+
+[run]
+precompile = "smart"
+warm_objects = true
+[discord]
+status = false
