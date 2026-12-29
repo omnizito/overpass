@@ -33,11 +33,11 @@ what it names.
 | DLSS Quality, Full | 3 | 29.7, 30.4, 29.8 | 11.7, 14.4, 15.0 | 57, 61, 59 |
 | DLSS Quality, **Lite** | 2 | 32.1, 31.4 | 15.3, 15.9 | 64, 62 |
 | DLSS **Balanced**, Full | 2 | 33.4, 32.9 | 15.5, 15.7 | 65, 67 |
-| DLSS **Balanced**, **Lite** | 1 | 34.7 | 17.2 | 71 |
+| DLSS **Balanced**, **Lite** | 2 | 34.7, 33.9 | 17.2, 16.3 | 71, 66 |
 
 - Lite gives about 6% more real FPS than Full, Balanced about 11% more than Quality, and
-  both together about 16%. Picture quality was not compared.
-- Equal runs differ by up to 0.7 FPS, so smaller differences mean nothing here.
+  both together about 14%. Picture quality was not compared.
+- Equal runs differ by up to 0.8 FPS, so smaller differences mean nothing here.
 - None of these runs lost the GPU. They are too short to say anything about the hang below.
 
 ## Stutter
@@ -45,7 +45,8 @@ what it names.
 Pauses came from **shaders compiled during play**. In the short session, the pauses of 881 and
 804 ms match shaders that took 889 and 840 ms to compile. In the first benchmark, two shaders were
 compiled on the way and the longest frame took 609 ms. In the next two equal runs they were
-ready, and no frame took more than 100 ms.
+ready, and no frame took more than 100 ms. After preparing all shaders, a run compiled none
+on the way, and its longest frame took 112 ms.
 
 **Setup → Prepare shaders → All shaders** compiles them before you play. It has to be repeated
 after a driver change.
@@ -70,7 +71,7 @@ so **this is not a confirmed fix**.
 Detail used to drop during loading and never come back. The limits now come from measured
 sessions, in which free memory settled at 550-700 MiB. Replaying the memory readings of
 three sessions lowers detail for 0 of 26, 13 of 69 and 11 of 52 minutes. Those sessions ran
-with reduced textures, so real play uses more memory. In all eight benchmark runs above, full
+with reduced textures, so real play uses more memory. In the benchmark runs above, full
 detail stayed on, with about 600 MiB free and never less than about 390. A long session with
 the new limits has not been played yet.
 

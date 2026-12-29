@@ -106,7 +106,7 @@ Run it once with and once without, and repeat, because two equal runs also diffe
 It takes over the screen for about four minutes and starts the real game, so it can freeze
 the PC in the same way. It never writes to your saves: the first run copies the newest one to
 `.local/benchmark-saves`, and later runs start from that copy. Delete that folder to use a
-newer save.
+newer save. Sometimes the character misses the car and the run ends early. Start it again.
 
 Each session also records CPU, memory and GPU sensors every 2 s in `.local/logs/telemetry/`
 (last 30 sessions). `./overpass telemetry` also shows how long programs waited for a free

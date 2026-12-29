@@ -76,7 +76,7 @@ compare Lite with Full. The built-in benchmark, which drives the same route ever
 | --- | --- | --- |
 | DLSS Quality, Full | 30 | 59 |
 | DLSS Quality, Lite | 32 | 63 |
-| DLSS Balanced, Lite | 35 | 71 |
+| DLSS Balanced, Lite | 34 | 68 |
 
 Known problems:
 
