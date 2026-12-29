@@ -1,0 +1,307 @@
+// Logs, the controls guide, release notes, graphics profiles, the driver switch and questions.
+// Each takes the place of the page until it is closed.
+
+import { Theme } from "theme.slint";
+import { ListView } from "std-widgets.slint";
+import { Button, Field, Heading, Note, Pick, Scrolled, Select, Strong } from "widgets.slint";
+import { App, Panel } from "model.slint";
+
+component Frame inherits VerticalLayout {
+    padding-left: 32px;
+    padding-right: 32px;
+    padding-top: 18px;
+    padding-bottom: 18px;
+    spacing: 14px;
+}
+
+component TextPanel inherits Frame {
+    property <length> line-height: 18px;
+    property <int> serial: App.line-serial;
+    function show() {
+        view.content-y = clamp(view.height / 2 - App.line * root.line-height, view.height - view.content-height, 0px);
+    }
+    property <int> columns: floor((view.width - 14px) / (ruler.preferred-width / 20));
+    init => { App.wrap-text(root.columns); }
+    changed columns => { App.wrap-text(root.columns); }
+    changed serial => { root.show(); }
+
+    Heading { text: App.text-title; }
+    HorizontalLayout {
+        spacing: 10px;
+        if App.files.length > 1: Select {
+            width: 230px;
+            label: "File";
+            choices: App.files;
+            index: App.file;
+            picked(index) => { App.pick-file(index); }
+        }
+        search := Field {
+            hint: "Find text";
+            accepted => { App.find-text(search.text); }
+        }
+        Button {
+            text: "Find next";
+            clicked => { App.find-text(search.text); }
+        }
+        Button {
+            text: "Reload";
+            clicked => { App.reload-text(); }
+        }
+    }
+    Rectangle {
+        border-radius: 8px;
+        background: #121212;
+        vertical-stretch: 1;
+        clip: true;
+        ruler := Text {
+            text: "00000000000000000000";
+            font-family: App.mono;
+            font-size: 13px;
+            opacity: 0;
+            accessible-role: none;
+        }
+        view := ListView {
+            x: 10px;
+            y: 8px;
+            width: parent.width - 14px;
+            height: parent.height - 16px;
+            for text[index] in App.lines: Rectangle {
+                height: root.line-height;
+                background: index == App.found ? Theme.picked : transparent;
+                // Selecting keeps the text useful outside the app.
+                TextInput {
+                    text: text;
+                    read-only: true;
+                    single-line: true;
+                    color: Theme.text;
+                    selection-background-color: Theme.edge;
+                    selection-foreground-color: Theme.text;
+                    font-family: App.mono;
+                    font-size: 13px;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+    HorizontalLayout {
+        spacing: 10px;
+        Note {
+            text: "Shows the last 200 KB of the file.";
+            horizontal-stretch: 1;
+        }
+        Button {
+            text: "Copy all";
+            clicked => { App.copy-text(); }
+        }
+        Button {
+            text: "Open folder";
+            clicked => { App.open-text-folder(); }
+        }
+        Button {
+            text: "Close";
+            clicked => { App.close-panel(); }
+        }
+    }
+}
+
+component ControlsPanel inherits Frame {
+    Heading { text: "Keyboard and mouse"; }
+    Field {
+        hint: "Search by key or action";
+        init => { self.focus(); }
+        edited => { App.filter-controls(self.text); }
+    }
+    Scrolled {
+        spacing: 9px;
+        for control[index] in App.controls: HorizontalLayout {
+            padding-top: control.heading && index > 0 ? 12px : 0px;
+            spacing: 22px;
+            if control.heading: Heading { text: control.input; }
+            if !control.heading: Strong {
+                width: 190px;
+                text: control.input;
+                wrap: word-wrap;
+                vertical-alignment: TextVerticalAlignment.top;
+            }
+            if !control.heading: Note {
+                text: control.action;
+                horizontal-stretch: 1;
+                wrap: word-wrap;
+                vertical-alignment: TextVerticalAlignment.top;
+            }
+        }
+        Rectangle { vertical-stretch: 1; }
+    }
+    HorizontalLayout {
+        Note {
+            text: App.controls-count;
+            horizontal-stretch: 1;
+        }
+        Button {
+            text: "Close";
+            clicked => { App.close-panel(); }
+        }
+    }
+}
+
+component ChangesPanel inherits Frame {
+    Heading { text: "What changed in PengVIn"; }
+    Scrolled {
+        spacing: 6px;
+        for change[index] in App.changes: VerticalLayout {
+            padding-top: change.heading && index > 0 ? 14px : 0px;
+            if change.heading: Heading { text: change.text; }
+            if change.strong: Strong { text: change.text; }
+            if !change.heading && !change.strong: Note {
+                text: change.text;
+                wrap: word-wrap;
+            }
+        }
+        Rectangle { vertical-stretch: 1; }
+    }
+    HorizontalLayout {
+        alignment: end;
+        Button {
+            text: "Close";
+            clicked => { App.close-panel(); }
+        }
+    }
+}
+
+component ProfilesPanel inherits Frame {
+    Heading { text: "Graphics profiles"; }
+    Note { text: "A profile keeps every graphics setting in this app under one name."; }
+    HorizontalLayout {
+        spacing: 10px;
+        name := Field {
+            hint: "Name for the current settings";
+            accepted => { save.clicked(); }
+        }
+        save := Button {
+            text: "Save current settings";
+            enabled: name.text != "";
+            clicked => {
+                if App.save-profile(name.text) {
+                    name.text = "";
+                }
+            }
+        }
+    }
+    HorizontalLayout {
+        spacing: 14px;
+        vertical-stretch: 1;
+        Scrolled {
+            width: 240px;
+            horizontal-stretch: 0;
+            inset-right: 10px;
+            VerticalLayout {
+                alignment: start;
+                accessible-role: AccessibleRole.list;
+                accessible-label: "Saved profiles";
+                for profile[index] in App.profiles: Pick {
+                    text: profile;
+                    checked: index == App.profile;
+                    clicked => { App.pick-profile(index); }
+                }
+            }
+        }
+        Rectangle {
+            border-radius: 8px;
+            background: #121212;
+            Scrolled {
+                inset-left: 14px;
+                inset-top: 12px;
+                Strong {
+                    text: App.profile-changes;
+                    font-weight: 400;
+                    wrap: word-wrap;
+                    vertical-alignment: TextVerticalAlignment.top;
+                }
+            }
+        }
+    }
+    HorizontalLayout {
+        spacing: 10px;
+        Button {
+            text: "Delete";
+            enabled: App.profile >= 0;
+            clicked => { App.delete-profile(); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        Button {
+            text: "Close";
+            clicked => { App.close-panel(); }
+        }
+        Button {
+            text: "Use this profile";
+            enabled: App.profile >= 0 && !App.active;
+            clicked => { App.use-profile(); }
+        }
+    }
+}
+
+component DriverPanel inherits Frame {
+    Heading { text: "Switch GPU driver"; }
+    Strong { text: "Active driver: " + App.driver-active; }
+    Note {
+        text: "Save your work first. Switching closes programs that use the GPU and may log you out. A terminal opens to confirm the switch and ask for your password.";
+        wrap: word-wrap;
+    }
+    Note {
+        text: App.driver-advice;
+        problem: App.driver-pending;
+        wrap: word-wrap;
+    }
+    if App.driver-problem != "": Note {
+        text: App.driver-problem;
+        problem: true;
+        wrap: word-wrap;
+    }
+    HorizontalLayout {
+        spacing: 10px;
+        alignment: start;
+        Button {
+            text: "Close";
+            clicked => { App.close-panel(); }
+        }
+        for choice[index] in App.driver-choices: Button {
+            text: choice;
+            clicked => { App.switch-driver(index); }
+        }
+    }
+    Rectangle { vertical-stretch: 1; }
+}
+
+export component QuestionPanel inherits Frame {
+    Heading { text: App.question; }
+    HorizontalLayout {
+        alignment: start;
+        Note {
+            preferred-width: 640px;
+            text: App.question-text;
+            wrap: word-wrap;
+        }
+    }
+    HorizontalLayout {
+        spacing: 10px;
+        alignment: start;
+        Button {
+            text: "Cancel";
+            init => { self.focus(); }
+            clicked => { App.answer(false); }
+        }
+        Button {
+            text: App.question-accept;
+            clicked => { App.answer(true); }
+        }
+    }
+    Rectangle { vertical-stretch: 1; }
+}
+
+export component Panels {
+    if App.panel == Panel.text: TextPanel { }
+    if App.panel == Panel.controls: ControlsPanel { }
+    if App.panel == Panel.changes: ChangesPanel { }
+    if App.panel == Panel.profiles: ProfilesPanel { }
+    if App.panel == Panel.driver: DriverPanel { }
+}

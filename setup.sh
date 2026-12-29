@@ -19,11 +19,9 @@ step "Checking this PC"
 grep -qw avx2 /proc/cpuinfo || stop "The game needs a CPU with AVX2."
 PATH=$HOME/.cargo/bin:$PATH
 missing=()
-for tool in git python3 cc cargo rustup glslangValidator strip vulkaninfo; do
+for tool in git cc cargo rustup glslangValidator strip vulkaninfo; do
     command -v "$tool" >/dev/null || missing+=("$tool")
 done
-python3 -c 'import sys; sys.exit(sys.version_info < (3, 12))' 2>/dev/null || missing+=("Python 3.12 or newer")
-python3 -c 'import PySide6.QtSvg' 2>/dev/null || missing+=("PySide6")
 if ((${#missing[@]})); then
     printf 'Missing: %s\n' "${missing[@]}" >&2
     stop "Install these first. The README lists the packages."
@@ -32,6 +30,9 @@ game=${1:-${VI_GAME:-$HOME/gta/GTA6.v1.0.2.1}}
 [[ -f $game/game_scarlett_master.exe ]] ||
     stop "No game in $game. Run ./setup.sh with the folder that contains game_scarlett_master.exe."
 game=$(realpath "$game")
+
+step "Building Overpass"
+./build.sh app
 
 if [[ ! -e native/.git ]]; then
     step "Getting PengVIn ${commit:0:8}"
@@ -45,7 +46,7 @@ if [[ ! -e native/.git ]]; then
     mv native.new native
 fi
 
-step "Building. The first time takes a while and needs about 15 GB"
+step "Building PengVIn. The first time takes a while and needs about 15 GB"
 (cd native && cargo fetch --locked --target x86_64-unknown-linux-gnu)
 if [[ -z ${JOBS:-} ]]; then
     # About 2 GB of free memory for each job.
@@ -57,47 +58,6 @@ step "Preparing the graphics driver"
 VI_GAME=$game ./vi setup
 
 step "Adding Overpass to the application menu"
-VI_GAME_CHOICE=$game python3 -B - <<'PY'
-import os
-from pathlib import Path
-
-from ui.model import DEFAULT_GAME, ROOT, save, settings
-
-game = Path(os.environ["VI_GAME_CHOICE"])
-prefs = settings()
-if game != DEFAULT_GAME:
-    prefs["game"] = str(game)
-else:
-    prefs.pop("game", None)
-save(prefs)
-
-
-def quoted(path):
-    text = str(path)
-    for mark in ("\\", '"', "`", "$"):
-        text = text.replace(mark, "\\" + mark)
-    # A desktop file unescapes the line once more, and % starts a field code.
-    return '"' + text.replace("\\", "\\\\").replace("%", "%%") + '"'
-
-
-entry = ROOT / "Overpass.desktop"
-entry.write_text(f"""[Desktop Entry]
-Type=Application
-Name=Overpass
-Comment=Play Grand Theft Auto VI on Linux
-Exec={quoted(ROOT / "overpass")}
-Path={ROOT}
-Icon={ROOT / "ui/icon.svg"}
-Terminal=false
-Categories=Game;
-Keywords=GTA;Grand Theft Auto;VI;PengVIn;
-StartupWMClass=overpass
-""")
-data = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
-menu = data / "applications/overpass.desktop"
-menu.parent.mkdir(parents=True, exist_ok=True)
-menu.unlink(missing_ok=True)
-menu.symlink_to(entry)
-PY
+./overpass register "$game"
 
 step "Ready. Open Overpass from the application menu, or run ./overpass"

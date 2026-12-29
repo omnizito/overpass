@@ -1,9 +1,5 @@
-#!/usr/bin/env python3
-"""Open the desktop app."""
-
-import sys
-
-from ui.window import main
-
-if __name__ == "__main__":
-    sys.exit(main())
+#!/bin/sh
+# Open the app, or run one of its parts: ./overpass --help
+folder=$(dirname "$(realpath "$0")")
+[ -x "$folder/bin/overpass" ] || { echo "Overpass is not built yet. Run ./setup.sh first." >&2; exit 1; }
+exec "$folder/bin/overpass" "$@"

@@ -40,7 +40,7 @@ played yet.**
 
 ## Automatic tests
 
-`./test.sh` runs the texture controller tests, the Python tests of the app and the updater,
+`./test.sh` runs the texture controller tests, the tests of the app and the updater,
 and binds your game files with both presets without starting the game. `./test.sh --full`
 adds a Vulkan memory test and PengVIn's own texture tests.
 
@@ -49,4 +49,7 @@ in the middle of a change, going back and moving forward again. On the real PC i
 updated the separately installed PengVIn once. Overpass itself has not yet had a newer
 release to install, and **Go back** has not been used outside the tests.
 
-`python3 -m unittest discover -s tests` runs the Python tests alone.
+The window is tested without a screen: the tests click, type and read it at its normal and its
+smallest size.
+
+`cargo test` runs the tests of the app and the updater alone.

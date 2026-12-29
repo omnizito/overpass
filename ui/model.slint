@@ -1,0 +1,236 @@
+// Everything the Rust side shows, and everything the interface asks of it.
+
+export struct Setting {
+    key: string,
+    // Not empty for a heading, which has nothing else.
+    heading: string,
+    title: string,
+    help: string,
+    switch: bool,
+    on: bool,
+    choices: [string],
+    index: int,
+    text: string,
+    modified: bool,
+    enabled: bool,
+    restore: string,
+}
+
+export struct Tick { label: string, height: float }
+export struct Line { name: string, accent: bool, solid: bool }
+export struct Spot { x: float, y: float, accent: bool }
+export struct Reading { text: string, spots: [Spot] }
+export struct Chart {
+    // Which chart to ask for its lines, and a number that changes with them.
+    id: int,
+    revision: int,
+    empty: string,
+    length: string,
+    ticks: [Tick],
+    lines: [Line],
+}
+
+export struct Session { title: string, note: string, problem: bool }
+export struct Figure { name: string, value: string }
+export struct Version { name: string, text: string, problem: bool }
+export struct Gauge { name: string, text: string, value: float }
+export struct Place { title: string, note: string }
+export struct Backup { name: string, note: string }
+export struct Change { heading: bool, strong: bool, text: string }
+export struct Control { heading: bool, input: string, action: string }
+
+export enum Panel { none, text, controls, changes, profiles, driver }
+
+export global Plot {
+    // The drawing commands of a line, or of the area below it.
+    pure callback path(id: int, revision: int, line: int, fill: bool, width: length, height: length) -> string;
+    pure callback reading(id: int, revision: int, place: float) -> Reading;
+}
+
+export global App {
+    in-out property <int> page;
+    in property <Panel> panel;
+    // The game or a task is running.
+    in property <bool> active;
+    in property <string> status;
+    in property <bool> status-problem;
+    in property <bool> meter-shown;
+    in property <float> meter;
+    in property <string> reading;
+    callback goto(int);
+    // The same from a tab, which keeps the focus.
+    callback turn-to(int);
+    callback open-logs();
+    callback open-controls();
+    callback close-panel();
+    callback reload();
+    callback find();
+    // Work has finished in another thread.
+    callback wake();
+
+    // Play
+    in property <[string]> presets;
+    in property <int> preset;
+    in property <string> headline;
+    in property <bool> headline-problem;
+    in property <string> start-text: "Play";
+    in property <float> start-value: -1;
+    in property <bool> start-enabled;
+    in property <string> blocked;
+    in property <string> fix;
+    in property <[Setting]> quick;
+    in property <Version> version;
+    in property <bool> can-update;
+    in property <bool> can-go-back;
+    in property <bool> has-news;
+    in property <bool> has-session;
+    in property <string> score;
+    in property <string> length;
+    in property <bool> length-problem;
+    in property <string> saved;
+    in property <Chart> play-chart;
+    callback pick-preset(int);
+    callback start();
+    callback fix-problem();
+    callback update();
+    callback show-news();
+    callback go-back();
+
+    // Graphics
+    in property <[string]> sections;
+    in property <int> section;
+    in property <[Setting]> options;
+    in property <string> nothing;
+    in property <string> advice;
+    in property <bool> advice-problem;
+    in property <bool> can-restore;
+    in-out property <string> search;
+    in-out property <bool> changed-only;
+    callback pick-section(int);
+    callback filter();
+    callback choose(string, int);
+    callback toggle(string, bool);
+    callback restore(string);
+    callback restore-all();
+    callback open-profiles();
+    // Asks the list of settings to start again at its top.
+    in property <int> top;
+
+    // Sessions
+    in property <[Session]> sessions;
+    in property <int> session: -1;
+    in property <string> session-title;
+    in property <string> session-outcome;
+    in property <bool> session-failed;
+    in property <string> session-config;
+    in property <[Figure]> figures;
+    in property <int> view;
+    in property <Chart> session-chart;
+    in property <string> session-more;
+    in property <[string]> others;
+    in property <int> other;
+    in property <string> difference;
+    callback pick-session(int);
+    callback pick-view(int);
+    callback pick-other(int);
+    callback open-session-log();
+    callback copy-summary();
+    callback copy(string);
+
+    // Saves
+    in property <int> place;
+    in property <[Place]> places;
+    in property <[Backup]> backups;
+    callback pick-place(int);
+    callback open-place(int);
+    callback open-backups();
+    callback back-up();
+    callback verify(int);
+
+    // Setup
+    in property <string> gpu;
+    in property <string> driver;
+    in property <string> system;
+    in property <[Gauge]> gauges;
+    in property <[Figure]> readings;
+    in property <bool> update-active;
+    in property <float> update-value;
+    in property <bool> automatic;
+    in property <string> back-note;
+    in property <Version> separate;
+    in property <bool> separate-can-update;
+    in property <bool> separate-can-go-back;
+    in property <bool> preparing;
+    in property <float> prepared;
+    in property <string> shader-note;
+    in property <string> priority-note;
+    in property <bool> can-prioritize;
+    in property <bool> minimize;
+    in property <bool> boost;
+    in property <bool> remember;
+    in property <string> game;
+    in property <bool> game-chosen;
+    callback check-now();
+    callback set-automatic(bool);
+    callback update-separate();
+    callback go-back-separate();
+    callback check-build();
+    callback prepare(bool);
+    callback prioritize();
+    callback open-driver();
+    callback set-minimize(bool);
+    callback set-boost(bool);
+    callback set-remember(bool);
+    callback open-game();
+    callback choose-game();
+    callback default-game();
+    callback open-guide();
+    callback open-results();
+    callback open-folder();
+
+    // Panels
+    in property <string> text-title;
+    in property <string> mono;
+    in property <[string]> files;
+    in property <int> file;
+    in property <[string]> lines;
+    // The line to show, and a number that changes when it should be shown again.
+    in property <int> line;
+    in property <int> line-serial;
+    in property <int> found: -1;
+    callback pick-file(int);
+    callback find-text(string);
+    callback reload-text();
+    callback open-text-folder();
+    callback copy-text();
+    // The panel has room for this many letters in a line.
+    callback wrap-text(int);
+
+    in property <[Control]> controls;
+    in property <string> controls-count;
+    callback filter-controls(string);
+
+    in property <[Change]> changes;
+
+    in property <[string]> profiles;
+    in property <int> profile: -1;
+    in property <string> profile-changes;
+    callback pick-profile(int);
+    // True when the profile was saved.
+    callback save-profile(string) -> bool;
+    callback use-profile();
+    callback delete-profile();
+
+    in property <string> driver-active;
+    in property <string> driver-advice;
+    in property <bool> driver-pending;
+    in property <string> driver-problem;
+    in property <[string]> driver-choices;
+    callback switch-driver(int);
+
+    // A question covers everything else.
+    in property <string> question;
+    in property <string> question-text;
+    in property <string> question-accept;
+    callback answer(bool);
+}

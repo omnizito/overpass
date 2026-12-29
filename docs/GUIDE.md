@@ -20,10 +20,14 @@
   makes ZIP backups in `.local/backups`. **Verify** reads an archive back in full. It
   cannot tell whether the game will load it.
 - **Setup** updates PengVIn or goes back to an earlier version, checks the build, prepares
-  shaders, switches the GPU driver, and holds the preferences, game folder and live readings. **Used in play** prepares only recorded
-  shaders. The driver switch asks for confirmation in a terminal.
+  shaders, switches the GPU driver, and holds the preferences, game folder and live
+  readings. **Used in play** prepares only recorded shaders. The driver switch asks for
+  confirmation in a terminal. **CPU priority** adds Overpass to the service that the
+  separate PengVIn installs. The service puts the game before other programs and keeps
+  its memory out of swap. Turn it off in PengVIn.
 
 **Ctrl+1** to **Ctrl+5** change page, **F5** refreshes and **Ctrl+L** opens the logs.
+Press **Esc** to leave the logs and other panels.
 Closing the window during play or a task minimizes it instead. Preferences live in
 `.local/config/launcher.json`. Direct CLI runs use the CLI options.
 
@@ -36,14 +40,15 @@ Closing the window during play or a task minimizes it instead. Preferences live 
 | `./vi check` | Verify NVK, resolve the launch plan and bind the local game and DLLs |
 | `./vi shaders --first-uses` | Prepare shaders from recorded first uses without starting the game |
 | `./vi shaders` | Populate the native shader cache without launching gameplay |
-| `./report.py` | Summarize recent logs after a run |
-| `./telemetry.py [CSV]` | Per-minute temperatures, clocks and throttling of the last session |
+| `./overpass report` | Summarize recent logs after a run |
+| `./overpass telemetry [CSV]` | Per-minute temperatures, clocks, throttling and memory of the last session |
 | `./test.sh` | Run controller and app tests and verify both native profiles |
 | `./test.sh --full` | Also exercise Vulkan memory counters and the native texture tests |
 | `./update` | Check for a new PengVIn release without installing it |
 | `./update install` | Build, test and install the newest release |
 | `./update revert [COMMIT]` | Go back to the version used before, or change to another kept one |
-| `./build.sh` | Rebuild from `native/` by hand. A different version in use is kept first |
+| `./build.sh` | Rebuild PengVIn from `native/` by hand. A different version in use is kept first |
+| `./build.sh app` | Rebuild Overpass itself |
 
 The native game loads the newest copied save. Hold a key at startup for the menu.
 **Controls** in the app, or `native/KEYBINDS.txt`, lists the keyboard and mouse keys. F3 cycles performance
@@ -95,8 +100,9 @@ for `RTX8 texture streaming` and `RTX8 texture limit changed`. On AC power,
 `vi` asks the Linux power profiles service for performance while playing
 and releases the request on exit. Set `VI_POWER=off` to leave it alone.
 
-Each session also records CPU and GPU sensors every 2 s in `.local/logs/telemetry/`
-(last 30 sessions). Set `VI_TELEMETRY=off` to disable it.
+Each session also records CPU, memory and GPU sensors every 2 s in `.local/logs/telemetry/`
+(last 30 sessions). `./overpass telemetry` also shows how long programs waited for a free
+CPU or for memory, which tells a busy PC from a slow game. Set `VI_TELEMETRY=off` to disable it.
 
 On systems with up to 20 GiB of RAM, `./vi shaders` uses at most six cores to
 avoid restarting large compilation jobs under memory pressure. This limit only
@@ -108,7 +114,9 @@ more preparation.
 ## Files and recovery
 
 - `bin/vi-rtx8` is the Linux x86-64 executable built for this CPU. The native CLI
-  includes the in-game menu. The desktop app is `overpass` with its code in `ui/`, and uses PySide6.
+  includes the in-game menu.
+- `bin/overpass` is the app and every command above, in one program. Its code is in `src/` and
+  `ui/`. `overpass`, `vi` and `update` in this folder only start it.
 - `native/` is PengVIn's source at the commit in `pengvin.commit`, with `native-changes.patch`
   already applied. `./setup.sh` makes it. It keeps PengVIn's GPL license and third-party
   notices. The program is built for this PC's CPU, so rebuild it on another one.

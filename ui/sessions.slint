@@ -1,0 +1,115 @@
+// Sessions: how each run performed, how it ended, and what the sensors saw.
+
+import { Theme } from "theme.slint";
+import { Button, Heading, Middle, Note, Pick, Rule, Scrolled, Segments, Select, Strong } from "widgets.slint";
+import { ChartView } from "chart.slint";
+import { App } from "model.slint";
+
+export component SessionsPage inherits HorizontalLayout {
+    padding-left: 18px;
+    padding-top: 14px;
+
+    Scrolled {
+        width: 226px;
+        inset-right: 10px;
+        inset-bottom: 8px;
+        horizontal-stretch: 0;
+        accessible-role: AccessibleRole.list;
+        accessible-label: "Recorded sessions";
+        VerticalLayout {
+            alignment: start;
+            for session[index] in App.sessions: Pick {
+                text: session.title;
+                note: session.note;
+                problem: session.problem;
+                checked: index == App.session;
+                clicked => { App.pick-session(index); }
+            }
+        }
+    }
+    Scrolled {
+        inset-left: 28px;
+        inset-top: 4px;
+        inset-bottom: 20px;
+        spacing: 14px;
+        HorizontalLayout {
+            spacing: 10px;
+            Heading {
+                text: App.session-title;
+                horizontal-stretch: 1;
+                overflow: elide;
+            }
+            Button {
+                text: "Copy summary";
+                enabled: App.session >= 0;
+                clicked => { App.copy-summary(); }
+            }
+            Button {
+                text: "Open log";
+                enabled: App.session >= 0;
+                clicked => { App.open-session-log(); }
+            }
+        }
+        VerticalLayout {
+            spacing: 2px;
+            Strong {
+                text: App.session-outcome;
+                color: App.session-failed ? Theme.problem : Theme.text;
+                wrap: word-wrap;
+            }
+            Note {
+                text: App.session-config;
+                wrap: word-wrap;
+            }
+        }
+        HorizontalLayout {
+            spacing: 20px;
+            for figure in App.figures: VerticalLayout {
+                horizontal-stretch: 1;
+                preferred-width: 0px;
+                min-width: 0px;
+                Text {
+                    text: figure.value;
+                    color: Theme.text;
+                    font-size: 34px;
+                    font-weight: 500;
+                }
+                Note { text: figure.name; }
+            }
+        }
+        HorizontalLayout {
+            alignment: start;
+            Segments {
+                names: ["Frame rate", "Temperature", "Clock speed"];
+                index: App.view;
+                picked(index) => { App.pick-view(index); }
+            }
+        }
+        ChartView {
+            min-height: 210px;
+            data: App.session-chart;
+        }
+        Note {
+            text: App.session-more;
+            wrap: word-wrap;
+        }
+        Rule { }
+        HorizontalLayout {
+            spacing: 12px;
+            Strong { text: "Compare with"; }
+            Select {
+                width: 210px;
+                label: "Compare with session";
+                choices: App.others;
+                index: App.other;
+                enabled: App.session >= 0;
+                picked(index) => { App.pick-other(index); }
+            }
+            Strong {
+                text: App.difference;
+                horizontal-stretch: 1;
+                overflow: elide;
+            }
+        }
+    }
+}

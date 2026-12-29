@@ -1,0 +1,192 @@
+// The main window: tabs, pages and the status line.
+
+import { Theme } from "theme.slint";
+import { Button, Meter, Note, Tab } from "widgets.slint";
+import { App, Panel, Plot } from "model.slint";
+import { PlayPage } from "play.slint";
+import { GraphicsPage } from "graphics.slint";
+import { SessionsPage } from "sessions.slint";
+import { SavesPage } from "saves.slint";
+import { SetupPage } from "setup.slint";
+import { Panels, QuestionPanel } from "panels.slint";
+
+export { App, Panel, Plot }
+
+// Traffic on an overpass at night, in large pixels.
+component Banner inherits Rectangle {
+    // Whole multiples keep every pixel the same size.
+    property <float> pixel: max(2, max(ceil(self.width / 640px), ceil(self.height / 220px)));
+    clip: true;
+    Image {
+        source: @image-url("trails.png");
+        width: 640px * root.pixel;
+        height: 220px * root.pixel;
+        x: root.width - self.width;
+        y: root.height - self.height;
+        image-fit: fill;
+        image-rendering: pixelated;
+        accessible-role: none;
+    }
+}
+
+export component MainWindow inherits Window {
+    property <bool> covered: App.panel != Panel.none || App.question != "";
+    title: "Overpass";
+    icon: @image-url("icon.svg");
+    background: Theme.ground;
+    default-font-family: Theme.family;
+    default-font-size: 15px;
+    min-width: 920px;
+    min-height: 620px;
+    preferred-width: 1220px;
+    preferred-height: 780px;
+
+    public function copy(text: string) {
+        clipboard.text = text;
+        clipboard.select-all();
+        clipboard.copy();
+    }
+    public function find() {
+        graphics.find();
+    }
+
+    // Take the focus from a control that is no longer shown. The shortcuts keep working.
+    public function rest() {
+        keys.focus();
+    }
+
+    forward-focus: keys;
+
+    clipboard := TextInput {
+        visible: false;
+        single-line: false;
+    }
+    if App.page == 0 && !root.covered: Banner {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: pages.y + play.floor;
+    }
+    keys := FocusScope {
+        focus-on-click: true;
+        focus-on-tab-navigation: false;
+        capture-key-pressed(event) => {
+            if event.modifiers.control && !event.modifiers.shift && !event.modifiers.alt {
+                if event.text == "1" { App.goto(0); return accept; }
+                if event.text == "2" { App.goto(1); return accept; }
+                if event.text == "3" { App.goto(2); return accept; }
+                if event.text == "4" { App.goto(3); return accept; }
+                if event.text == "5" { App.goto(4); return accept; }
+                if event.text == "l" { App.open-logs(); return accept; }
+                if event.text == "f" { App.find(); return accept; }
+            }
+            if event.text == Key.F5 {
+                App.reload();
+                return accept;
+            }
+            reject
+        }
+        key-pressed(event) => {
+            if event.text == Key.Escape && root.covered {
+                if App.question != "" {
+                    App.answer(false);
+                } else {
+                    App.close-panel();
+                }
+                return accept;
+            }
+            reject
+        }
+
+        VerticalLayout {
+            HorizontalLayout {
+                height: 64px;
+                padding-left: 20px;
+                padding-top: 15px;
+                padding-bottom: 15px;
+                spacing: 4px;
+                alignment: start;
+                accessible-role: tab-list;
+                for name[index] in ["Play", "Graphics", "Sessions", "Saves", "Setup"]: Tab {
+                    text: name;
+                    checked: index == App.page;
+                    clicked => { App.turn-to(index); }
+                }
+            }
+            pages := Rectangle {
+                vertical-stretch: 1;
+                play := PlayPage {
+                    width: 100%;
+                    height: 100%;
+                    visible: App.page == 0 && !root.covered;
+                }
+                graphics := GraphicsPage {
+                    width: 100%;
+                    height: 100%;
+                    visible: App.page == 1 && !root.covered;
+                }
+                SessionsPage {
+                    width: 100%;
+                    height: 100%;
+                    visible: App.page == 2 && !root.covered;
+                }
+                SavesPage {
+                    width: 100%;
+                    height: 100%;
+                    visible: App.page == 3 && !root.covered;
+                }
+                SetupPage {
+                    width: 100%;
+                    height: 100%;
+                    visible: App.page == 4 && !root.covered;
+                }
+                Panels {
+                    width: 100%;
+                    height: 100%;
+                    visible: App.question == "";
+                }
+                if App.question != "": QuestionPanel {
+                    width: 100%;
+                    height: 100%;
+                }
+            }
+            Rectangle {
+                height: 1px;
+                background: Theme.line;
+            }
+            HorizontalLayout {
+                height: 41px;
+                padding-left: 32px;
+                padding-right: 14px;
+                padding-top: 4px;
+                padding-bottom: 5px;
+                spacing: 10px;
+                Note {
+                    text: App.status;
+                    problem: App.status-problem;
+                    horizontal-stretch: 1;
+                    overflow: elide;
+                    accessible-role: text;
+                }
+                if App.meter-shown: VerticalLayout {
+                    alignment: center;
+                    Meter {
+                        width: 140px;
+                        value: App.meter;
+                    }
+                }
+                Note { text: App.reading; }
+                Button {
+                    text: "Controls";
+                    quiet: true;
+                    clicked => { App.open-controls(); }
+                }
+                Button {
+                    text: "Logs";
+                    quiet: true;
+                    clicked => { App.open-logs(); }
+                }
+            }
+        }
+    }
+}

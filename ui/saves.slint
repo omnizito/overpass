@@ -1,0 +1,95 @@
+// Saves: which progress the game loads, and backups of it.
+
+import { Button, Described, Heading, Middle, Note, Pick, Rule, Scrolled } from "widgets.slint";
+import { App } from "model.slint";
+
+export component SavesPage inherits HorizontalLayout {
+    padding-left: 18px;
+    padding-top: 14px;
+
+    VerticalLayout {
+        width: 226px;
+        spacing: 12px;
+        alignment: start;
+        HorizontalLayout {
+            padding-left: 14px;
+            padding-top: 4px;
+            Heading { text: "Play with"; }
+        }
+        VerticalLayout {
+            spacing: 2px;
+            for name[index] in ["Private copy", "Shared with PengVIn"]: Pick {
+                text: name;
+                checked: index == App.place;
+                enabled: !App.active;
+                clicked => { App.pick-place(index); }
+            }
+        }
+        HorizontalLayout {
+            padding-left: 14px;
+            Note {
+                text: "Switching never copies or merges progress. Close the installed PengVIn before playing shared saves.";
+                wrap: word-wrap;
+            }
+        }
+    }
+    Scrolled {
+        inset-left: 28px;
+        inset-top: 4px;
+        spacing: 14px;
+        Heading { text: "Save folders"; }
+        for place[index] in App.places: VerticalLayout {
+            spacing: 14px;
+            if index > 0: Rule { }
+            Described {
+                title: place.title;
+                note: place.note;
+                Middle {
+                    Button {
+                        text: "Open folder";
+                        description: place.title;
+                        clicked => { App.open-place(index); }
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            padding-top: 14px;
+            spacing: 10px;
+            Heading {
+                text: "Backups";
+                horizontal-stretch: 1;
+            }
+            Button {
+                text: "Open backups";
+                clicked => { App.open-backups(); }
+            }
+            Button {
+                text: "Back up now";
+                enabled: !App.active;
+                clicked => { App.back-up(); }
+            }
+        }
+        Note {
+            text: "Verify reads every file back from the archive. It cannot tell whether the game will load it.";
+            wrap: word-wrap;
+        }
+        if App.backups.length == 0: Note { text: "No backups yet. Use “Back up now” to make one."; }
+        for backup[index] in App.backups: VerticalLayout {
+            spacing: 12px;
+            Rule { }
+            Described {
+                title: backup.name;
+                note: backup.note;
+                Middle {
+                    Button {
+                        text: "Verify";
+                        description: backup.name;
+                        clicked => { App.verify(index); }
+                    }
+                }
+            }
+        }
+        Rectangle { vertical-stretch: 1; }
+    }
+}

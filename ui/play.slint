@@ -1,0 +1,287 @@
+// Play: whether the game is ready, what it will launch, and how it ran last time.
+
+import { Theme } from "theme.slint";
+import { Button, Heading, Note, Segments, Select, Strong } from "widgets.slint";
+import { ChartView } from "chart.slint";
+import { App } from "model.slint";
+
+// The launch button. While the game gets ready it fills up like a gauge.
+component PlayButton {
+    in property <string> text;
+    in property <float> value;
+    in property <bool> enabled;
+    callback clicked();
+    width: 216px;
+    height: 60px;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+
+    Rectangle {
+        border-radius: 12px;
+        background: !root.enabled ? Theme.hover : touch.has-hover ? #ffa3c6 : Theme.accent;
+        clip: true;
+        if root.value >= 0: Rectangle {
+            x: 0px;
+            width: root.value * parent.width;
+            background: #8a4a62;
+        }
+    }
+    Rectangle {
+        x: 4px;
+        y: 4px;
+        width: parent.width - 8px;
+        height: parent.height - 8px;
+        border-radius: 9px;
+        border-width: scope.has-focus ? 2px : 0px;
+        border-color: Theme.ground;
+    }
+    // Long texts get smaller instead of running out.
+    measure := Text {
+        text: root.text;
+        font-size: 22px;
+        font-weight: 600;
+        opacity: 0;
+        accessible-role: none;
+    }
+    Text {
+        text: root.text;
+        color: root.enabled ? Theme.ground : Theme.text;
+        font-size: 22px * min(1, (root.width - 28px) / max(1px, measure.preferred-width));
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        accessible-role: none;
+    }
+    scope := FocusScope {
+        enabled: root.enabled;
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == Key.Space {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+        touch := TouchArea {
+            enabled: root.enabled;
+            mouse-cursor: pointer;
+            clicked => { root.clicked(); }
+        }
+    }
+}
+
+export component PlayPage {
+    // Where the banner ends.
+    out property <length> floor: lower.y;
+
+    VerticalLayout {
+        padding-left: 32px;
+        padding-right: 32px;
+        padding-top: 14px;
+        padding-bottom: 18px;
+
+        headline := Rectangle {
+            property <length> size: min(66px, min(self.height / 2.3, self.width / 9));
+            min-height: 100px;
+            preferred-height: 160px;
+            max-height: 170px;
+            vertical-stretch: 2;
+            accessible-role: text;
+            accessible-label: "Grand Theft Auto VI. " + App.headline;
+            Text {
+                x: -0.04 * headline.size;
+                y: 0px;
+                text: "Grand Theft Auto VI";
+                color: Theme.text;
+                font-size: headline.size;
+                font-weight: 600;
+                letter-spacing: -0.02 * headline.size;
+                accessible-role: none;
+            }
+            Text {
+                x: -0.04 * headline.size;
+                y: 1.12 * headline.size;
+                text: App.headline;
+                color: App.headline-problem ? Theme.problem : Theme.accent;
+                font-size: headline.size;
+                font-weight: 600;
+                letter-spacing: -0.02 * headline.size;
+                accessible-role: none;
+            }
+        }
+        Rectangle { height: 18px; }
+        if App.blocked != "": HorizontalLayout {
+            padding-bottom: 16px;
+            spacing: 18px;
+            alignment: start;
+            Rectangle {
+                border-radius: 8px;
+                background: Theme.ground;
+                HorizontalLayout {
+                    padding-right: 10px;
+                    Strong {
+                        text: App.blocked;
+                        color: Theme.problem;
+                    }
+                }
+            }
+            Button {
+                text: App.fix;
+                clicked => { App.fix-problem(); }
+            }
+        }
+        HorizontalLayout {
+            spacing: 14px;
+            alignment: start;
+            PlayButton {
+                text: App.start-text;
+                value: App.start-value;
+                enabled: App.start-enabled;
+                clicked => { App.start(); }
+            }
+            VerticalLayout {
+                alignment: center;
+                Segments {
+                    names: App.presets;
+                    index: App.preset;
+                    enabled: !App.active;
+                    picked(index) => { App.pick-preset(index); }
+                }
+            }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            min-height: 0px;
+        }
+
+        lower := VerticalLayout {
+            padding-top: 16px;
+            spacing: 18px;
+            vertical-stretch: 1;
+
+            HorizontalLayout {
+                spacing: 12px;
+                height: 34px;
+                Strong { text: App.version.name; }
+                Note {
+                    text: App.version.text;
+                    problem: App.version.problem;
+                    horizontal-stretch: 1;
+                    overflow: elide;
+                }
+                if App.has-news: Button {
+                    text: "What changed";
+                    quiet: true;
+                    clicked => { App.show-news(); }
+                }
+                if App.can-go-back: Button {
+                    text: "Go back";
+                    quiet: true;
+                    clicked => { App.go-back(); }
+                }
+                if App.can-update: Button {
+                    text: "Update now";
+                    clicked => { App.update(); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 48px;
+                VerticalLayout {
+                    horizontal-stretch: 2;
+                    preferred-width: 0px;
+                    min-width: 330px;
+                    spacing: 6px;
+                    alignment: start;
+                    HorizontalLayout {
+                        Heading {
+                            text: "Next launch";
+                            horizontal-stretch: 1;
+                        }
+                        Button {
+                            text: "All settings";
+                            quiet: true;
+                            clicked => { App.goto(1); }
+                        }
+                    }
+                    for option in App.quick: HorizontalLayout {
+                        Note {
+                            text: option.title;
+                            horizontal-stretch: 1;
+                        }
+                        Select {
+                            width: 176px;
+                            label: option.title;
+                            choices: option.choices;
+                            index: option.index;
+                            text: option.text;
+                            modified: option.modified;
+                            enabled: option.enabled;
+                            picked(index) => { App.choose(option.key, index); }
+                        }
+                    }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 3;
+                    preferred-width: 0px;
+                    HorizontalLayout {
+                        height: 34px;
+                        Heading {
+                            text: "Last session";
+                            horizontal-stretch: 1;
+                        }
+                        if App.has-session: Button {
+                            text: "See session";
+                            quiet: true;
+                            clicked => { App.goto(2); }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 14px;
+                        height: 58px;
+                        if App.score != "": Text {
+                            text: App.score;
+                            color: Theme.accent;
+                            font-size: 52px;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                            accessible-label: App.score + " median base FPS";
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            horizontal-stretch: 1;
+                            if App.score != "": Strong { text: "median base FPS"; }
+                            Note {
+                                text: App.length;
+                                problem: App.length-problem;
+                                overflow: elide;
+                            }
+                        }
+                        saves := TouchArea {
+                            mouse-cursor: pointer;
+                            horizontal-stretch: 0;
+                            clicked => { App.goto(3); }
+                            accessible-role: button;
+                            accessible-label: "Progress saved " + App.saved;
+                            accessible-action-default => { App.goto(3); }
+                            VerticalLayout {
+                                alignment: center;
+                                Note {
+                                    text: "Progress saved";
+                                    accessible-role: none;
+                                }
+                                Strong {
+                                    text: App.saved;
+                                    color: saves.has-hover ? Theme.accent : Theme.text;
+                                    accessible-role: none;
+                                }
+                            }
+                        }
+                    }
+                    ChartView { data: App.play-chart; }
+                }
+            }
+        }
+    }
+}

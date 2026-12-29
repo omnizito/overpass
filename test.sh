@@ -4,7 +4,7 @@ cd "$(dirname "$(realpath "$0")")"
 mkdir -p .local
 rustc --edition 2024 --test tests/controller.rs -o .local/rtx-test
 .local/rtx-test
-python3 -B -m unittest discover -s tests
+cargo test --locked -j "${JOBS:-4}"
 ./vi check
 ./vi check --preset lean
 if [[ ${1:-} == --full ]]; then

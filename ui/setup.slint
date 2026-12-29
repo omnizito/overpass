@@ -1,0 +1,290 @@
+// Setup: preparation, driver, preferences and live readings of the PC.
+
+import { Button, Described, Heading, Meter, Middle, Note, Rule, Scrolled, Select, Strong, Switch } from "widgets.slint";
+import { App } from "model.slint";
+
+component Section inherits VerticalLayout {
+    in property <string> title;
+    padding-top: 12px;
+    Heading { text: root.title; }
+}
+
+component Preference inherits Described {
+    in property <bool> on;
+    callback set(bool);
+    Middle {
+        Switch {
+            label: root.title;
+            on: root.on;
+            clicked => { root.set(!root.on); }
+        }
+    }
+}
+
+export component SetupPage inherits HorizontalLayout {
+    property <bool> idle: !App.active && !App.update-active;
+    property <int> scope;
+    padding-left: 18px;
+    padding-top: 14px;
+
+    VerticalLayout {
+        width: 226px;
+        padding-left: 14px;
+        padding-top: 4px;
+        spacing: 12px;
+        alignment: start;
+        VerticalLayout {
+            spacing: 1px;
+            Heading {
+                text: App.gpu;
+                overflow: elide;
+            }
+            Note {
+                text: App.driver;
+                wrap: word-wrap;
+            }
+        }
+        for gauge in App.gauges: VerticalLayout {
+            spacing: 5px;
+            HorizontalLayout {
+                Strong {
+                    text: gauge.name;
+                    horizontal-stretch: 1;
+                }
+                Note { text: gauge.text; }
+            }
+            Meter { value: gauge.value; }
+        }
+        VerticalLayout {
+            spacing: 6px;
+            for reading in App.readings: HorizontalLayout {
+                Note {
+                    text: reading.name;
+                    horizontal-stretch: 1;
+                }
+                Strong { text: reading.value; }
+            }
+        }
+        Note {
+            text: App.system;
+            wrap: word-wrap;
+        }
+    }
+    Scrolled {
+        inset-left: 28px;
+        inset-top: 4px;
+        spacing: 14px;
+
+        Heading { text: "PengVIn version"; }
+        Described {
+            title: App.version.name;
+            note: App.version.text;
+            problem: App.version.problem;
+            Middle {
+                Button {
+                    text: "What changed";
+                    enabled: App.has-news;
+                    clicked => { App.show-news(); }
+                }
+            }
+            Middle {
+                Button {
+                    text: "Check now";
+                    enabled: root.idle;
+                    clicked => { App.check-now(); }
+                }
+            }
+            if App.can-update: Middle {
+                Button {
+                    text: "Update now";
+                    clicked => { App.update(); }
+                }
+            }
+        }
+        if App.update-active: Meter { value: App.update-value; }
+        Rule { }
+        Preference {
+            title: "Update automatically";
+            note: "Builds and tests new versions in the background. If they pass, Overpass changes to them, and then the separate PengVIn. When off, new versions are only announced.";
+            on: App.automatic;
+            set(on) => { App.set-automatic(on); }
+        }
+        Rule { }
+        Described {
+            title: "Earlier version";
+            note: App.back-note;
+            Middle {
+                Button {
+                    text: "Go back";
+                    description: "Earlier version";
+                    enabled: App.can-go-back;
+                    clicked => { App.go-back(); }
+                }
+            }
+        }
+        Rule { }
+        Described {
+            title: App.separate.name;
+            note: App.separate.text;
+            problem: App.separate.problem;
+            if App.separate-can-go-back: Middle {
+                Button {
+                    text: "Go back";
+                    description: "Separate PengVIn";
+                    enabled: root.idle;
+                    clicked => { App.go-back-separate(); }
+                }
+            }
+            if App.separate-can-update: Middle {
+                Button {
+                    text: "Update now";
+                    description: "Separate PengVIn";
+                    enabled: root.idle;
+                    clicked => { App.update-separate(); }
+                }
+            }
+        }
+
+        Section { title: "Game runtime"; }
+        Described {
+            title: "Check the build";
+            note: "Tests the driver, settings and game files without starting the game.";
+            Middle {
+                Button {
+                    text: "Check";
+                    enabled: !App.active;
+                    clicked => { App.check-build(); }
+                }
+            }
+        }
+        Rule { }
+        Described {
+            title: "Prepare shaders";
+            note: "Reduces stutter. Repeat after a driver or game update. All shaders can take a long time.";
+            Middle {
+                Select {
+                    width: 150px;
+                    label: "Shaders to prepare";
+                    choices: ["Used in play", "All shaders"];
+                    index: root.scope;
+                    enabled: !App.active;
+                    picked(index) => { root.scope = index; }
+                }
+            }
+            Middle {
+                Button {
+                    text: "Prepare";
+                    enabled: !App.active;
+                    clicked => { App.prepare(root.scope == 0); }
+                }
+            }
+        }
+        if App.preparing: Meter { value: App.prepared; }
+        Note {
+            text: App.shader-note;
+            wrap: word-wrap;
+        }
+        Rule { }
+        Described {
+            title: "GPU driver";
+            note: "Change between NVIDIA and Nouveau. The game runs on both.";
+            Middle {
+                Button {
+                    text: "Switch…";
+                    enabled: !App.active;
+                    clicked => { App.open-driver(); }
+                }
+            }
+        }
+
+        Rule { }
+        Described {
+            title: "CPU priority";
+            note: App.priority-note;
+            if App.can-prioritize: Middle {
+                Button {
+                    text: "Turn on";
+                    description: "CPU priority";
+                    enabled: !App.active;
+                    clicked => { App.prioritize(); }
+                }
+            }
+        }
+
+        Section { title: "Preferences"; }
+        Preference {
+            title: "Minimize while playing";
+            note: "The window comes back when the game closes.";
+            on: App.minimize;
+            set(on) => { App.set-minimize(on); }
+        }
+        Rule { }
+        Preference {
+            title: "Performance mode when plugged in";
+            note: "Asks for the performance power profile only while you play.";
+            on: App.boost;
+            set(on) => { App.set-boost(on); }
+        }
+        Rule { }
+        Preference {
+            title: "Remember the preset";
+            note: "Start with the preset you used last instead of Balanced.";
+            on: App.remember;
+            set(on) => { App.set-remember(on); }
+        }
+
+        Section { title: "Files and help"; }
+        Described {
+            title: "Game folder";
+            note: App.game;
+            overflow: elide;
+            Middle {
+                Button {
+                    text: "Open";
+                    description: "Game folder";
+                    clicked => { App.open-game(); }
+                }
+            }
+            Middle {
+                Button {
+                    text: "Change…";
+                    enabled: !App.active;
+                    clicked => { App.choose-game(); }
+                }
+            }
+            if App.game-chosen: Middle {
+                Button {
+                    text: "Default";
+                    enabled: !App.active;
+                    clicked => { App.default-game(); }
+                }
+            }
+        }
+        Rule { }
+        HorizontalLayout {
+            spacing: 10px;
+            alignment: start;
+            Button {
+                text: "Guide";
+                clicked => { App.open-guide(); }
+            }
+            Button {
+                text: "Test results";
+                clicked => { App.open-results(); }
+            }
+            Button {
+                text: "Controls";
+                description: "Keyboard and mouse";
+                clicked => { App.open-controls(); }
+            }
+            Button {
+                text: "App folder";
+                clicked => { App.open-folder(); }
+            }
+        }
+        Note {
+            text: "Ctrl+1 to Ctrl+5 change page, F5 refreshes and Ctrl+L opens the logs.";
+            wrap: word-wrap;
+        }
+    }
+}

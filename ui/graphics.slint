@@ -1,0 +1,139 @@
+// Graphics: every option of the current preset, with search and per-option restore.
+
+import { Theme } from "theme.slint";
+import { Button, Described, Field, Heading, Middle, Note, Pick, Restore, Rule, Scrolled, Segments, Select, Strong, Switch } from "widgets.slint";
+import { App, Setting } from "model.slint";
+
+component OptionRow inherits VerticalLayout {
+    in property <Setting> option;
+    padding-top: 11px;
+    spacing: 11px;
+    Described {
+        title: root.option.title;
+        note: root.option.help;
+        Middle {
+            Restore {
+                shown: root.option.modified && !App.active;
+                label: root.option.restore;
+                clicked => { App.restore(root.option.key); }
+            }
+        }
+        if root.option.switch: Middle {
+            Switch {
+                label: root.option.title;
+                on: root.option.on;
+                modified: root.option.modified;
+                enabled: root.option.enabled;
+                clicked => { App.toggle(root.option.key, !root.option.on); }
+            }
+        }
+        if !root.option.switch: Middle {
+            Select {
+                width: 190px;
+                label: root.option.title;
+                choices: root.option.choices;
+                index: root.option.index;
+                text: root.option.text;
+                modified: root.option.modified;
+                enabled: root.option.enabled;
+                picked(index) => { App.choose(root.option.key, index); }
+            }
+        }
+    }
+    Rule { }
+}
+
+export component GraphicsPage inherits HorizontalLayout {
+    public function find() {
+        field.select-all();
+    }
+    property <int> top: App.top;
+    changed top => { list.to-top(); }
+    padding-left: 18px;
+    padding-top: 14px;
+
+    VerticalLayout {
+        width: 226px;
+        spacing: 2px;
+        alignment: start;
+        accessible-role: AccessibleRole.list;
+        for section[index] in App.sections: Pick {
+            text: section;
+            checked: index == App.section;
+            clicked => { App.pick-section(index); }
+        }
+    }
+    VerticalLayout {
+        padding-left: 28px;
+        padding-right: 12px;
+        spacing: 14px;
+        horizontal-stretch: 1;
+        HorizontalLayout {
+            padding-right: 12px;
+            spacing: 10px;
+            Segments {
+                names: App.presets;
+                index: App.preset;
+                enabled: !App.active;
+                picked(index) => { App.pick-preset(index); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            Middle {
+                Button {
+                    text: "Profiles…";
+                    enabled: !App.active;
+                    clicked => { App.open-profiles(); }
+                }
+            }
+            Middle {
+                Button {
+                    text: "Restore all";
+                    enabled: App.can-restore;
+                    clicked => { App.restore-all(); }
+                }
+            }
+        }
+        HorizontalLayout {
+            padding-right: 12px;
+            spacing: 12px;
+            field := Field {
+                hint: "Search settings (Ctrl+F)";
+                text <=> App.search;
+                edited => { App.filter(); }
+            }
+            Strong { text: "Changed only"; }
+            Middle {
+                Switch {
+                    label: "Changed only";
+                    on: App.changed-only;
+                    clicked => {
+                        App.changed-only = !App.changed-only;
+                        App.filter();
+                    }
+                }
+            }
+        }
+        list := Scrolled {
+            for option[index] in App.options: VerticalLayout {
+                if option.heading != "": VerticalLayout {
+                    padding-top: index == 0 ? 4px : 14px;
+                    Heading { text: option.heading; }
+                }
+                if option.heading == "": OptionRow { option: option; }
+            }
+            if App.nothing != "": Strong {
+                text: App.nothing;
+                vertical-alignment: TextVerticalAlignment.top;
+            }
+        }
+        HorizontalLayout {
+            padding-right: 12px;
+            padding-bottom: 12px;
+            Note {
+                text: App.advice;
+                problem: App.advice-problem;
+                wrap: word-wrap;
+            }
+        }
+    }
+}

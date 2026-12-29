@@ -1,0 +1,742 @@
+// Small building blocks shared by every page.
+
+import { Theme } from "theme.slint";
+
+// Text
+
+export component Note inherits Text {
+    in property <bool> problem;
+    color: root.problem ? Theme.problem : Theme.dim;
+    font-size: 14px;
+    vertical-alignment: center;
+}
+
+export component Strong inherits Text {
+    color: Theme.text;
+    font-size: 15px;
+    font-weight: 500;
+    vertical-alignment: center;
+}
+
+export component Heading inherits Text {
+    color: Theme.text;
+    font-size: 20px;
+    font-weight: 600;
+    vertical-alignment: center;
+    accessible-role: text;
+}
+
+export component Rule inherits Rectangle {
+    height: 1px;
+    background: Theme.line;
+}
+
+// Tells the scrolled area which control Tab has reached.
+export global Reveal {
+    in-out property <length> y;
+    in-out property <length> height;
+    in-out property <int> serial;
+}
+
+// Focus and clicks, for every control
+component Press {
+    in property <bool> enabled: true;
+    out property <bool> hovered: touch.has-hover && root.enabled;
+    out property <bool> pressed: touch.pressed;
+    out property <bool> focused: scope.has-focus;
+    callback clicked();
+    callback key(string) -> bool;
+    key(text) => { false }
+    forward-focus: scope;
+
+    @children
+    scope := FocusScope {
+        enabled: root.enabled;
+        focus-on-click: false;
+        changed has-focus => {
+            if self.has-focus {
+                Reveal.y = self.absolute-position.y;
+                Reveal.height = self.height;
+                Reveal.serial += 1;
+            }
+        }
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == Key.Space {
+                root.clicked();
+                return accept;
+            }
+            root.key(event.text) ? accept : reject
+        }
+        touch := TouchArea {
+            enabled: root.enabled;
+            mouse-cursor: pointer;
+            clicked => { root.clicked(); }
+        }
+    }
+}
+
+// Buttons
+
+export component Button {
+    in property <string> text;
+    in property <bool> enabled: true;
+    // Without a background until the pointer is over it.
+    in property <bool> quiet;
+    in property <string> description;
+    callback clicked();
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    min-width: caption.preferred-width + (root.quiet ? 22px : 32px);
+    preferred-width: self.min-width;
+    max-width: self.min-width;
+    height: root.quiet ? 32px : 34px;
+    forward-focus: press;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-description: root.description;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+
+    Rectangle {
+        border-radius: 8px;
+        border-width: press.focused ? 2px : 0px;
+        border-color: Theme.text;
+        background: !root.enabled ? (root.quiet ? transparent : Theme.off)
+            : press.pressed ? Theme.line
+            : press.hovered ? (root.quiet ? Theme.raised : Theme.hover)
+            : root.quiet ? transparent : Theme.raised;
+    }
+    caption := Text {
+        text: root.text;
+        color: !root.enabled ? Theme.faint : root.quiet && !press.hovered ? Theme.dim : Theme.text;
+        font-size: 15px;
+        font-weight: 500;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        accessible-role: none;
+    }
+    press := Press {
+        width: 100%;
+        height: 100%;
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Restores a value of the preset
+export component Restore {
+    in property <string> label;
+    in property <bool> shown;
+    callback clicked();
+    width: 34px;
+    height: 34px;
+
+    if root.shown: press := Press {
+        width: 100%;
+        height: 100%;
+        accessible-role: button;
+        accessible-label: root.label;
+        accessible-action-default => { root.clicked(); }
+        clicked => { root.clicked(); }
+        Rectangle {
+            border-radius: 8px;
+            border-width: press.focused ? 2px : 0px;
+            border-color: Theme.text;
+            background: press.hovered ? Theme.raised : transparent;
+            Path {
+                width: 18px;
+                height: 18px;
+                viewbox-width: 24;
+                viewbox-height: 24;
+                stroke: Theme.accent;
+                stroke-width: 1.5px;
+                stroke-line-cap: round;
+                commands: "M4 10A9 9 0 1 1 5 17M4 4V10H10";
+            }
+        }
+    }
+}
+
+export component Tab {
+    in property <string> text;
+    in property <bool> checked;
+    callback clicked();
+    min-width: widest.preferred-width + 24px;
+    max-width: self.min-width;
+    height: 34px;
+    accessible-role: tab;
+    accessible-label: root.text;
+    accessible-item-selectable: true;
+    accessible-item-selected: root.checked;
+    accessible-action-default => { root.clicked(); }
+
+    // The bold width, so that the tabs stay in place.
+    widest := Text {
+        text: root.text;
+        font-size: 16px;
+        font-weight: 600;
+        opacity: 0;
+        accessible-role: none;
+    }
+    Rectangle {
+        border-radius: 8px;
+        border-width: press.focused ? 2px : 0px;
+        border-color: Theme.edge;
+    }
+    Text {
+        text: root.text;
+        color: root.checked || press.hovered ? Theme.text : Theme.dim;
+        font-size: 16px;
+        font-weight: root.checked ? 600 : 500;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        accessible-role: none;
+    }
+    press := Press {
+        width: 100%;
+        height: 100%;
+        clicked => { root.clicked(); }
+    }
+}
+
+// A row of a side column
+export component Pick {
+    in property <string> text;
+    in property <string> note;
+    in property <bool> problem;
+    in property <bool> checked;
+    in property <bool> enabled: true;
+    callback clicked();
+    min-height: root.note == "" ? 38px : 53px;
+    max-height: self.min-height;
+    horizontal-stretch: 1;
+    accessible-role: list-item;
+    accessible-label: root.text;
+    accessible-description: root.note;
+    accessible-enabled: root.enabled;
+    accessible-item-selectable: true;
+    accessible-item-selected: root.checked;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+
+    Rectangle {
+        border-radius: 8px;
+        border-width: press.focused ? 2px : 0px;
+        border-color: Theme.edge;
+        background: root.checked ? Theme.raised : press.hovered && root.note != "" ? Theme.off : transparent;
+    }
+    VerticalLayout {
+        padding-left: 14px;
+        padding-right: 10px;
+        alignment: center;
+        spacing: 1px;
+        Text {
+            text: root.text;
+            color: !root.enabled ? Theme.faint
+                : root.checked || press.hovered || root.note != "" ? Theme.text : Theme.dim;
+            font-size: 15px;
+            font-weight: 500;
+            overflow: elide;
+            accessible-role: none;
+        }
+        if root.note != "": Note {
+            text: root.note;
+            problem: root.problem;
+            overflow: elide;
+            accessible-role: none;
+        }
+    }
+    press := Press {
+        width: 100%;
+        height: 100%;
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
+component Segment {
+    in property <string> text;
+    in property <bool> checked;
+    in property <bool> enabled;
+    callback clicked();
+    min-width: caption.preferred-width + 34px;
+    max-width: self.min-width;
+    height: 32px;
+    accessible-role: radio-button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-checkable: true;
+    accessible-checked: root.checked;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+
+    Rectangle {
+        border-radius: 7px;
+        border-width: press.focused ? 2px : 0px;
+        border-color: Theme.dim;
+        background: root.checked ? Theme.picked : transparent;
+    }
+    caption := Text {
+        text: root.text;
+        color: !root.enabled ? Theme.faint : root.checked || press.hovered ? Theme.text : Theme.dim;
+        font-size: 15px;
+        font-weight: 500;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        accessible-role: none;
+    }
+    press := Press {
+        width: 100%;
+        height: 100%;
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Mutually exclusive choices, all visible at once
+export component Segments inherits Rectangle {
+    in property <[string]> names;
+    in property <int> index;
+    in property <bool> enabled: true;
+    callback picked(int);
+    border-radius: 10px;
+    background: Theme.raised;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    height: 38px;
+    accessible-role: radio-group;
+    HorizontalLayout {
+        padding: 3px;
+        spacing: 2px;
+        for name[at] in root.names: Segment {
+            text: name;
+            checked: at == root.index;
+            enabled: root.enabled;
+            clicked => { root.picked(at); }
+        }
+    }
+}
+
+// Pink marks a value changed from the preset
+export component Switch {
+    in property <string> label;
+    in property <bool> on;
+    in property <bool> modified;
+    in property <bool> enabled: true;
+    callback clicked();
+    property <color> lit: root.modified ? Theme.accent : Theme.text;
+    width: 48px;
+    height: 30px;
+    opacity: root.enabled ? 1 : 0.4;
+    accessible-role: switch;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-checkable: true;
+    accessible-checked: root.on;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+
+    Rectangle {
+        x: 1px;
+        y: 1px;
+        width: 46px;
+        height: 28px;
+        border-radius: 14px;
+        border-width: press.focused ? 1.5px : 0px;
+        border-color: Theme.text;
+    }
+    Rectangle {
+        x: 4px;
+        y: 4px;
+        width: 40px;
+        height: 22px;
+        border-radius: 11px;
+        border-width: 1.5px;
+        border-color: root.on || root.modified ? root.lit : Theme.edge;
+        background: root.on ? root.lit : Theme.ground;
+    }
+    Rectangle {
+        x: root.on ? 26px : 8px;
+        y: 8px;
+        width: 14px;
+        height: 14px;
+        border-radius: 7px;
+        background: root.on ? Theme.ground : root.modified ? Theme.accent : Theme.dim;
+    }
+    press := Press {
+        width: 100%;
+        height: 100%;
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Choices in a list that opens
+export component Select {
+    in property <string> label;
+    in property <[string]> choices;
+    in property <int> index;
+    // What to show, which can be a value that is not one of the choices.
+    in property <string> text: root.index >= 0 && root.index < root.choices.length ? root.choices[root.index] : "";
+    in property <bool> modified;
+    in property <bool> enabled: true;
+    callback picked(int);
+    property <int> marked;
+    property <int> rows: min(9, root.choices.length);
+    property <length> row-height: 32px;
+    property <length> scroll;
+    min-width: 120px;
+    height: 34px;
+    vertical-stretch: 0;
+    forward-focus: press;
+    accessible-role: combobox;
+    accessible-label: root.label;
+    accessible-value: root.text;
+    accessible-enabled: root.enabled;
+    accessible-expandable: true;
+    accessible-action-expand => { root.open(); }
+
+    function open() {
+        if root.enabled {
+            root.marked = max(0, root.index);
+            root.follow();
+            popup.show();
+        }
+    }
+    // Keep the marked choice in view.
+    function follow() {
+        let first = -root.scroll / root.row-height;
+        if root.marked < first {
+            root.scroll = -root.marked * root.row-height;
+        } else if root.marked > first + root.rows - 1 {
+            root.scroll = -(root.marked - root.rows + 1) * root.row-height;
+        }
+    }
+    function pick(index: int) {
+        popup.close();
+        if index != root.index {
+            root.picked(index);
+        }
+    }
+
+    Rectangle {
+        border-radius: 8px;
+        border-width: 2px;
+        border-color: press.focused ? Theme.edge : press.hovered ? Theme.hover : transparent;
+        background: root.enabled ? Theme.raised : Theme.off;
+    }
+    HorizontalLayout {
+        padding-left: 13px;
+        padding-right: 9px;
+        spacing: 8px;
+        Text {
+            text: root.text;
+            color: !root.enabled ? Theme.faint : root.modified ? Theme.accent : Theme.text;
+            font-size: 15px;
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+            overflow: elide;
+            accessible-role: none;
+        }
+        VerticalLayout {
+            alignment: center;
+            Path {
+                width: 14px;
+                height: 14px;
+                viewbox-width: 16;
+                viewbox-height: 16;
+                stroke: root.enabled ? Theme.text : Theme.faint;
+                stroke-width: 1.6px;
+                stroke-line-cap: round;
+                commands: "M3 6L8 11L13 6";
+            }
+        }
+    }
+    press := Press {
+        width: 100%;
+        height: 100%;
+        enabled: root.enabled;
+        clicked => { root.open(); }
+        key(text) => {
+            if text == Key.DownArrow || text == Key.UpArrow {
+                root.open();
+                return true;
+            }
+            false
+        }
+    }
+
+    popup := PopupWindow {
+        x: 0px;
+        y: root.height + 4px;
+        width: root.width;
+        height: root.rows * root.row-height + 10px;
+        close-policy: close-on-click-outside;
+        forward-focus: keys;
+
+        keys := FocusScope {
+            key-pressed(event) => {
+                if event.text == Key.UpArrow {
+                    root.marked = max(0, root.marked - 1);
+                } else if event.text == Key.DownArrow {
+                    root.marked = min(root.choices.length - 1, root.marked + 1);
+                } else if event.text == Key.Home {
+                    root.marked = 0;
+                } else if event.text == Key.End {
+                    root.marked = root.choices.length - 1;
+                } else if event.text == Key.Return || event.text == Key.Space {
+                    root.pick(root.marked);
+                    return accept;
+                } else if event.text == Key.Escape || event.text == Key.Tab {
+                    popup.close();
+                    return accept;
+                }
+                root.follow();
+                accept
+            }
+            Rectangle {
+                border-radius: 8px;
+                border-width: 1px;
+                border-color: Theme.edge;
+                background: Theme.raised;
+                clip: true;
+                Flickable {
+                    x: 5px;
+                    y: 5px;
+                    width: parent.width - 10px;
+                    height: parent.height - 10px;
+                    content-height: root.choices.length * root.row-height;
+                    content-y <=> root.scroll;
+                    for choice[at] in root.choices: Rectangle {
+                        y: at * root.row-height;
+                        height: root.row-height;
+                        border-radius: 5px;
+                        background: at == root.marked ? Theme.picked : transparent;
+                        accessible-role: list-item;
+                        accessible-label: choice;
+                        accessible-item-selectable: true;
+                        accessible-item-selected: at == root.index;
+                        accessible-action-default => { root.pick(at); }
+                        Text {
+                            x: 8px;
+                            width: parent.width - 16px;
+                            text: choice;
+                            color: Theme.text;
+                            font-size: 15px;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            accessible-role: none;
+                        }
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            changed has-hover => {
+                                if self.has-hover {
+                                    root.marked = at;
+                                }
+                            }
+                            clicked => { root.pick(at); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component Field {
+    in property <string> hint;
+    in-out property <string> text <=> input.text;
+    callback edited();
+    callback accepted();
+    height: 34px;
+    min-width: 120px;
+    horizontal-stretch: 1;
+    vertical-stretch: 0;
+    forward-focus: input;
+    accessible-role: text-input;
+    accessible-label: root.hint;
+    accessible-value: root.text;
+    accessible-action-set-value(value) => {
+        input.text = value;
+        root.edited();
+    }
+
+    public function select-all() {
+        input.focus();
+        input.select-all();
+    }
+
+    Rectangle {
+        border-radius: 8px;
+        border-width: 2px;
+        border-color: input.has-focus ? Theme.edge : hover.has-hover ? Theme.hover : transparent;
+        background: Theme.raised;
+    }
+    hover := TouchArea {
+        mouse-cursor: MouseCursor.text;
+        clicked => { input.focus(); }
+    }
+    Text {
+        x: 14px;
+        width: parent.width - 28px;
+        height: 100%;
+        text: root.hint;
+        color: Theme.faint;
+        font-size: 15px;
+        vertical-alignment: center;
+        overflow: elide;
+        visible: input.text == "" && input.preedit-text == "";
+        accessible-role: none;
+    }
+    Rectangle {
+        x: 14px;
+        width: parent.width - (clear.visible ? 48px : 28px);
+        clip: true;
+        input := TextInput {
+            property <length> shift: max(0px, self.cursor-x - parent.width + 2px);
+            property <length> cursor-x;
+            x: -self.shift;
+            width: max(parent.width, self.preferred-width);
+            color: Theme.text;
+            font-size: 15px;
+            selection-background-color: Theme.edge;
+            selection-foreground-color: Theme.text;
+            vertical-alignment: center;
+            single-line: true;
+            accessible-role: none;
+            edited => { root.edited(); }
+            accepted => { root.accepted(); }
+            cursor-position-changed(position) => { self.cursor-x = position.x; }
+        }
+    }
+    clear := TouchArea {
+        x: parent.width - 34px;
+        width: 34px;
+        visible: input.text != "";
+        mouse-cursor: pointer;
+        clicked => {
+            input.text = "";
+            root.edited();
+            input.focus();
+        }
+        Path {
+            width: 9px;
+            height: 9px;
+            viewbox-width: 10;
+            viewbox-height: 10;
+            stroke: parent.has-hover ? Theme.text : Theme.dim;
+            stroke-width: 1.5px;
+            commands: "M0 0L10 10M10 0L0 10";
+        }
+    }
+}
+
+// Progress from 0 to 1. Less than 0 means that it is not known.
+export component Meter inherits Rectangle {
+    in property <float> value;
+    property <float> turn: root.value < 0 && root.visible ? mod(animation-tick() / 1.4s, 1) : 0;
+    height: 4px;
+    border-radius: 2px;
+    background: Theme.hover;
+    clip: true;
+    accessible-role: progress-indicator;
+    accessible-value: root.value < 0 ? "" : round(root.value * 100);
+    Rectangle {
+        x: root.value < 0 ? (root.turn * 1.35 - 0.35) * parent.width : 0px;
+        width: (root.value < 0 ? 0.35 : clamp(root.value, 0, 1)) * parent.width;
+        height: 100%;
+        border-radius: 2px;
+        background: Theme.text;
+    }
+}
+
+// Scrolls its content up and down, and follows the keyboard focus
+export component Scrolled inherits Rectangle {
+    in property <length> inset-left;
+    in property <length> inset-right: 24px;
+    in property <length> inset-top;
+    in property <length> inset-bottom: 24px;
+    in property <length> spacing;
+    in-out property <length> offset <=> flick.content-y;
+    property <int> reached: Reveal.serial;
+    property <length> hidden: max(0px, content.preferred-height - root.height);
+    vertical-stretch: 1;
+    horizontal-stretch: 1;
+    min-height: 60px;
+    clip: true;
+
+    public function to-top() {
+        flick.content-y = 0px;
+    }
+    changed hidden => { flick.content-y = max(flick.content-y, -root.hidden); }
+    changed reached => {
+        let y = Reveal.y - root.absolute-position.y;
+        let inside = Reveal.y >= content.absolute-position.y
+            && Reveal.y <= content.absolute-position.y + content.height;
+        if inside && root.visible {
+            if y < 12px {
+                flick.content-y = min(0px, flick.content-y - y + 12px);
+            } else if y + Reveal.height > root.height - 12px {
+                flick.content-y = max(-root.hidden, flick.content-y - (y + Reveal.height - root.height + 12px));
+            }
+        }
+    }
+
+    flick := Flickable {
+        interactive: false;
+        content-height: max(root.height, content.preferred-height);
+        content := VerticalLayout {
+            width: root.width;
+            padding-left: root.inset-left;
+            padding-right: root.inset-right;
+            padding-top: root.inset-top;
+            padding-bottom: root.inset-bottom;
+            spacing: root.spacing;
+            @children
+        }
+    }
+    if root.hidden > 0px: Rectangle {
+        property <length> size: max(28px, root.height * root.height / (root.height + root.hidden));
+        property <length> room: root.height - self.size;
+        x: parent.width - 8px;
+        y: -flick.content-y / root.hidden * self.room;
+        width: 8px;
+        height: self.size;
+        border-radius: 4px;
+        background: grip.has-hover || grip.pressed ? Theme.edge : Theme.hover;
+        grip := TouchArea {
+            moved => {
+                if self.pressed {
+                    flick.content-y = clamp(
+                        flick.content-y - (self.mouse-y - self.pressed-y) / parent.room * root.hidden,
+                        -root.hidden, 0px);
+                }
+            }
+        }
+    }
+}
+
+// A setting: name and help on the left, its controls on the right
+export component Described inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> note;
+    in property <bool> problem;
+    in property <TextOverflow> overflow: clip;
+    spacing: 12px;
+    VerticalLayout {
+        horizontal-stretch: 1;
+        alignment: center;
+        spacing: 2px;
+        Strong { text: root.title; }
+        if root.note != "": Note {
+            text: root.note;
+            problem: root.problem;
+            wrap: root.overflow == TextOverflow.elide ? no-wrap : word-wrap;
+            overflow: root.overflow;
+        }
+    }
+    @children
+}
+
+// Keeps a control at its own height, in the middle of a taller row
+export component Middle inherits VerticalLayout {
+    alignment: center;
+    horizontal-stretch: 0;
+}

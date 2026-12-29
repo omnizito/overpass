@@ -39,6 +39,8 @@ puts a desktop app around it.
 
 **In the app**
 
+- **Light while you play.** The app is one Rust program. It draws its window without the graphics
+  card, so it takes no video memory from the game.
 - **Play** shows whether the game is ready, and says what to fix if it is not.
 - **Graphics** has search, two presets, your own profiles, and a way to undo each change.
 - **Sessions** records frame rate, temperatures, clock speeds and GPU errors, and compares two sessions.
@@ -90,12 +92,12 @@ Known problems:
 On Arch and CachyOS:
 
 ```sh
-sudo pacman -S --needed base-devel git rustup glslang vulkan-tools python pyside6
+sudo pacman -S --needed base-devel git rustup glslang vulkan-tools
 ```
 
-On other systems, install the same tools: Git, a C compiler, [Rustup](https://rustup.rs), glslang,
-vulkan-tools, Python 3.12 or newer and PySide6. The graphics driver is also built from source; if
-it needs something else, the setup says what.
+On other systems, install the same tools: Git, a C compiler, [Rustup](https://rustup.rs), glslang
+and vulkan-tools. The graphics driver is also built from source; if it needs something else, the
+setup says what.
 
 Automatic updates also need [Radicle](https://radicle.dev), where PengVIn publishes its signed releases.
 
@@ -107,7 +109,7 @@ cd overpass
 ./setup.sh "/path/to/your/game/folder"
 ```
 
-This downloads PengVIn's source, applies the changes, builds it for your CPU, prepares a graphics
+This builds the app, downloads PengVIn's source, applies the changes, builds it for your CPU, prepares a graphics
 driver used only by Overpass, and adds **Overpass** to the application menu. The first build takes
 a while. If something is missing, install it and run the same command again.
 
@@ -133,7 +135,8 @@ There is no ready-made program to download, because each build is made for the C
 ## Credits and license
 
 The hard part, running the game on Linux, is the work of **PengVIn** and its contributors. Overpass
-is an independent project and not part of it. The interface uses
+is an independent project and not part of it. The interface is made with
+[Slint](https://slint.dev), under the GPL 3.0, and uses
 [Instrument Sans](https://github.com/Instrument/instrument-sans), under the
 [SIL Open Font License](ui/fonts/OFL.txt).
 

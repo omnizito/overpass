@@ -1,0 +1,148 @@
+import { Theme } from "theme.slint";
+import { Note } from "widgets.slint";
+import { Chart, Plot, Reading } from "model.slint";
+
+component Curve inherits Path {
+    // Without a view box of its own size, a path is scaled to fit its contents.
+    viewbox-width: self.width / 1px;
+    viewbox-height: self.height / 1px;
+}
+
+// Lines over session time, with the values under the pointer.
+export component ChartView {
+    in property <Chart> data;
+    property <bool> filled: root.data.lines.length > 0;
+    min-width: 260px;
+    min-height: 130px;
+    horizontal-stretch: 1;
+    vertical-stretch: 1;
+    accessible-role: image;
+    accessible-label: root.filled ? "Chart" : root.data.empty;
+
+    if !root.filled: Note {
+        width: 100%;
+        height: 100%;
+        text: root.data.empty;
+        font-size: 15px;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+    }
+    if root.filled: HorizontalLayout {
+        x: 38px;
+        y: 0px;
+        height: 20px;
+        alignment: start;
+        spacing: 24px;
+        for line in root.data.lines: HorizontalLayout {
+            spacing: 6px;
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 14px;
+                    height: 2px;
+                    background: line.accent ? Theme.accent : Theme.second;
+                }
+            }
+            Text {
+                text: line.name;
+                color: Theme.text;
+                font-size: 15px;
+                vertical-alignment: center;
+            }
+        }
+    }
+    area := Rectangle {
+        x: 38px;
+        y: 24px;
+        width: max(1px, root.width - 46px);
+        height: max(1px, root.height - 50px);
+        for tick in root.data.ticks: Rectangle {
+            y: (1 - tick.height) * area.height;
+            height: 1px;
+            background: Theme.line;
+            Note {
+                x: -38px;
+                y: -10px;
+                width: 30px;
+                height: 20px;
+                text: tick.label;
+                font-size: 15px;
+                horizontal-alignment: right;
+            }
+        }
+        Rectangle {
+            x: -2px;
+            y: -2px;
+            width: area.width + 4px;
+            height: area.height + 4px;
+            clip: true;
+            for line[index] in root.data.lines: Rectangle {
+                x: 2px;
+                y: 2px;
+                width: area.width;
+                height: area.height;
+                if line.solid: Curve {
+                    fill: (line.accent ? Theme.accent : Theme.second).with-alpha(0.22);
+                    commands: Plot.path(root.data.id, root.data.revision, index, true, area.width, area.height);
+                }
+                Curve {
+                    stroke: line.accent ? Theme.accent : Theme.second;
+                    stroke-width: 2px;
+                    stroke-line-cap: round;
+                    stroke-line-join: round;
+                    commands: Plot.path(root.data.id, root.data.revision, index, false, area.width, area.height);
+                }
+            }
+        }
+        if root.filled: Note {
+            x: 0px;
+            y: area.height + 6px;
+            height: 20px;
+            text: "Start";
+            font-size: 15px;
+        }
+        if root.filled: Note {
+            x: area.width - self.width;
+            y: area.height + 6px;
+            height: 20px;
+            text: root.data.length;
+            font-size: 15px;
+        }
+        pointer := TouchArea { }
+        if pointer.has-hover && root.filled: Rectangle {
+            property <Reading> found: Plot.reading(root.data.id, root.data.revision, pointer.mouse-x / area.width);
+            visible: self.found.text != "";
+            Rectangle {
+                x: clamp(pointer.mouse-x, 0px, area.width);
+                width: 1.5px;
+                background: Theme.edge;
+            }
+            for spot in parent-found.found.spots: Rectangle {
+                x: spot.x * area.width - 6px;
+                y: spot.y * area.height - 6px;
+                width: 12px;
+                height: 12px;
+                border-radius: 6px;
+                border-width: 2px;
+                border-color: Theme.ground;
+                background: spot.accent ? Theme.accent : Theme.second;
+            }
+            parent-found := Rectangle {
+                property <Reading> found: parent.found;
+                x: clamp(pointer.mouse-x - self.width / 2, 0px, max(0px, area.width - self.width));
+                y: 2px;
+                width: words.preferred-width + 22px;
+                height: 27px;
+                border-radius: 6px;
+                background: Theme.text;
+                words := Text {
+                    text: parent-found.found.text;
+                    color: Theme.ground;
+                    font-size: 15px;
+                    vertical-alignment: center;
+                    horizontal-alignment: center;
+                }
+            }
+        }
+    }
+}
