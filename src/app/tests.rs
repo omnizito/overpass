@@ -17,6 +17,7 @@ use serde_json::{Value, json};
 use slint::platform::{Key, PointerEventButton, WindowEvent};
 use slint::{ComponentHandle, LogicalPosition, LogicalSize, Model, SharedString};
 
+use crate::components::{Component, State};
 use crate::folders::Folders;
 use crate::settings::{Preset, Settings};
 use crate::versions::Release;
@@ -957,6 +958,45 @@ fn readings() {
     desk.app().show_reading();
     assert_eq!(ui.get_reading(), "");
     assert_eq!(ui.get_readings().row_data(0).unwrap().value, "—");
+}
+
+#[test]
+fn graphics_components() {
+    let desk = Desk::new();
+    let ui = desk.ui();
+    desk.ready_to_play();
+    desk.click("Setup");
+    assert_eq!(ui.get_parts().row_count(), 0);
+    desk.edit().inspected(vec![
+        (Component::Nvk, State::Current),
+        (Component::Nouveau, State::Old),
+    ]);
+    let part = |index| ui.get_parts().row_data(index).unwrap();
+    assert!(part(0).note.starts_with("Up to date.") && part(0).action.is_empty());
+    assert!(part(1).note.starts_with("Update required."));
+    desk.script(
+        "update",
+        "#!/bin/sh\necho \"$@\" > asked\necho '::overpass {\"stage\":\"Updating Nouveau module\",\"percent\":81}'\nexec sleep 20\n",
+    );
+    desk.click("Update");
+    desk.wait_until(|desk| {
+        desk.edit().updates.poll();
+        desk.app().updates.percent == Some(81)
+    });
+    desk.edit().show_version();
+    assert_eq!(
+        fs::read_to_string(desk.root().join("asked")).unwrap(),
+        "component nouveau\n"
+    );
+    assert!(part(1).busy && !part(0).busy);
+    assert_eq!(part(1).note, "Updating… 81%");
+    desk.picture("components");
+    desk.click("Cancel");
+    desk.wait_until(|desk| !desk.app().updates.active());
+    assert!(!part(1).busy);
+    desk.edit()
+        .inspected(vec![(Component::Nouveau, State::Unsupported)]);
+    assert!(part(0).note.contains("does not support") && part(0).action.is_empty());
 }
 
 #[test]

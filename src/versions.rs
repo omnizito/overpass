@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use std::process::{ChildStderr, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, SystemTime};
 use std::{fmt, thread};
 
 use chrono::{SecondsFormat, Utc};
@@ -24,6 +25,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::archive;
+use crate::components::{self, Component, State};
 use crate::folders::Folders;
 use crate::logs::{pattern, tail};
 use crate::original::Original;
@@ -932,9 +934,9 @@ impl Versions {
             self.swap(|| {
                 self.say(&format!("Installing PengVIn {name}"), None);
                 self.exchange(&folder, new, false)?;
-                self.say(&format!("Preparing the graphics driver for PengVIn {name}"), None);
                 let why = format!("The graphics driver for PengVIn {name} could not be prepared.");
-                self.run(Step::new(words![self.folders.root.join("vi"), "setup"], why).broken())?;
+                let step = Step::new(words![self.folders.root.join("vi"), "setup"], why).broken();
+                self.build_driver(&format!("Preparing the graphics driver for PengVIn {name}"), step)?;
                 self.check_game(&self.binary, name)
             })
         };
@@ -946,6 +948,79 @@ impl Versions {
         })?;
         self.done("updated", &old, new)?;
         self.prune()
+    }
+
+    // Graphics components
+
+    /// How the graphics components are, as PengVIn's setup sees them.
+    pub fn components(&self) -> Result<Vec<(Component, State)>> {
+        let mut command = words![self.folders.root.join("vi"), "setup", "--plan"];
+        for component in Component::ALL {
+            command.extend(words!["--step", component.step()]);
+        }
+        let step = Step::new(command, "The graphics components could not be checked.");
+        let plan = self.run(step.capture().quiet())?;
+        Ok(components::states(&String::from_utf8_lossy(&plan), &self.deps))
+    }
+
+    /// Run a step that may build NVK, with the progress of that build.
+    fn build_driver(&self, stage: &str, step: Step) -> Result {
+        self.say(stage, None);
+        let (log, began) = (self.deps.join("mesa.log"), SystemTime::now());
+        let done = AtomicBool::new(false);
+        thread::scope(|scope| {
+            scope.spawn(|| {
+                let mut shown = None;
+                while !done.load(Ordering::SeqCst) {
+                    let modified = fs::metadata(&log).and_then(|data| data.modified());
+                    // Until this build begins, the log is of the one before.
+                    if modified.is_ok_and(|modified| modified >= began) {
+                        let percent = built(&tail(&log, 16_000));
+                        if percent.is_some() && percent != shown {
+                            shown = percent;
+                            self.say(stage, percent);
+                        }
+                    }
+                    thread::sleep(Duration::from_millis(300));
+                }
+            });
+            let result = self.run(step);
+            done.store(true, Ordering::SeqCst);
+            result.map(drop)
+        })
+    }
+
+    fn update_component(&self, component: Component) -> Result {
+        drop(self.game_lock()?);
+        let title = component.title();
+        let vi = self.folders.root.join("vi");
+        let command = words![vi, "setup", "--step", component.step()];
+        let why = format!("{title} could not be updated. The log has the reason.");
+        self.build_driver(&format!("Updating {title}"), Step::new(command, why))
+    }
+
+    /// Update the components that are there but no longer fit, as after a kernel update.
+    fn update_components(&self) -> Result {
+        let components = match self.components() {
+            // The update itself is done by now. The components wait for the next one.
+            Err(Trouble::Stopped) => return Ok(()),
+            Err(Trouble::Failed(text)) => {
+                println!("{text}");
+                return Ok(());
+            }
+            components => components?,
+        };
+        for (component, state) in components {
+            if state != State::Old {
+                continue;
+            }
+            match self.update_component(component) {
+                // The game does not need the module on NVIDIA's driver.
+                Err(Trouble::Failed(text)) if component == Component::Nouveau => println!("{text}"),
+                result => result?,
+            }
+        }
+        Ok(())
     }
 
     /// Change to a kept version. One that is left behind stays out of automatic updates.
@@ -1015,6 +1090,10 @@ impl Versions {
                 }
             }
             Action::Revert => self.revert(commit),
+            Action::Component => match Component::from_str(commit, false) {
+                Ok(component) => self.update_component(component),
+                Err(_) => failed("Name the component: mesa or nouveau."),
+            },
             Action::Keep => {
                 let _lock = self.game_lock()?;
                 self.keep_current()
@@ -1034,7 +1113,8 @@ impl Versions {
                     self.install(&release)?;
                 }
                 // The separate PengVIn follows, once the release has proved itself here.
-                original.pending().map_or(Ok(()), |target| original.sync(&target))
+                let followed = original.pending().map_or(Ok(()), |target| original.sync(&target));
+                followed.and(self.update_components())
             }
         }
     }
@@ -1053,7 +1133,7 @@ impl Versions {
                 return STOPPED;
             }
             Err(trouble) => {
-                if !matches!(trouble, Trouble::Busy(_)) {
+                if !matches!(trouble, Trouble::Busy(_)) && name != Action::Component {
                     let error = json!({"error": {"text": trouble.to_string(), "when": now()}});
                     if let Err(second) = self.remember(error) {
                         eprintln!("{second}");
@@ -1082,6 +1162,16 @@ impl Versions {
         }
         0
     }
+}
+
+/// How far a build with ninja is, from its log.
+fn built(log: &str) -> Option<u64> {
+    let found = pattern!(r"(?m)^\[([0-9]+)/([0-9]+)\]")
+        .captures_iter(log)
+        .last()?;
+    let [done, total] = [1, 2].map(|index| found[index].parse::<u64>().unwrap_or_default());
+    // The installation counts from the start again.
+    (total > 1).then(|| (100 * done / total).min(100))
 }
 
 /// A text in a JSON object, unless it is missing or empty.
@@ -1114,6 +1204,8 @@ pub enum Action {
     Original,
     /// Go back in the separate PengVIn
     OriginalRevert,
+    /// Install or update a graphics component, mesa or nouveau
+    Component,
 }
 
 /// Update the local PengVIn build, or go back to an earlier one.
@@ -1121,7 +1213,7 @@ pub enum Action {
 pub struct Arguments {
     #[arg(value_enum, default_value = "check")]
     command: Action,
-    /// The full commit of a kept version
+    /// The full commit of a kept version, or the name of a component
     #[arg(default_value = "")]
     commit: String,
 }

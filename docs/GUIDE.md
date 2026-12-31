@@ -48,6 +48,7 @@ Closing the window during play or a task minimizes it instead. Preferences live 
 | `./update` | Check for a new PengVIn release without installing it |
 | `./update install` | Build, test and install the newest release |
 | `./update revert [COMMIT]` | Go back to the version used before, or change to another kept one |
+| `./update component mesa` | Install or update the patched NVK. `nouveau` does the same for the Nouveau module |
 | `./build.sh` | Rebuild PengVIn from `native/` by hand. A different version in use is kept first |
 | `./build.sh app` | Rebuild Overpass itself |
 
@@ -67,6 +68,11 @@ only be told about new versions.
 
 A build runs at idle priority. It stops when you play in either app, start a
 task or close the window, and continues later. Changing versions takes a moment and is never cut short.
+
+**Setup → Graphics components** shows the patched NVK driver and the Nouveau module, as PengVIn does.
+A new PengVIn, Linux kernel or system library can make them outdated. With automatic
+updates on, Overpass then updates its own copies. It does not install a component that was
+never there. The Nouveau module only matters after switching the GPU driver to Nouveau.
 
 The two versions used before are kept whole: program, graphics driver and preset files.
 **Go back** restores one of them. Saves are backed up before each change and never

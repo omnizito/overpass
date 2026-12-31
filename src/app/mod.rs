@@ -25,6 +25,7 @@ use std::time::{Duration, Instant};
 
 use slint::{CloseRequestResponse, ComponentHandle, ModelRc, SharedString, VecModel};
 
+use crate::components::{self, Component};
 use crate::folders::Folders;
 use crate::logs::{failure_reason, tail};
 use crate::settings::Preset;
@@ -95,6 +96,8 @@ pub struct Launcher {
     reader: Reader,
     question: Option<Question>,
     drivers: Vec<(&'static str, &'static str)>,
+    /// How the graphics components were when last looked at.
+    components: Vec<(Component, components::State)>,
 }
 
 impl Launcher {
@@ -124,6 +127,7 @@ impl Launcher {
             reader: Reader::default(),
             question: None,
             drivers: Vec::new(),
+            components: Vec::new(),
             window,
         };
         app.prepare_pages();
@@ -179,6 +183,7 @@ impl Launcher {
                 self.refresh();
                 self.show_reading();
                 self.show_priority();
+                self.inspect();
             }
             _ => {}
         }
@@ -345,6 +350,12 @@ impl Launcher {
         self.show_version();
     }
 
+    fn cancel_update(&mut self) {
+        self.updates.waiting.clear();
+        self.updates.stop(None);
+        self.show_version();
+    }
+
     fn resume_update(&mut self) {
         let command = self.updates.waiting.clone();
         if !command.is_empty() {
@@ -375,8 +386,17 @@ impl Launcher {
             Some("check" | "auto")
         );
         let failed = problem.is_some();
+        let component = self
+            .updates
+            .command
+            .first()
+            .is_some_and(|name| name == "component");
         let text = match problem {
             Some(problem) => problem,
+            None if status.success() && component => {
+                self.updates.waiting.clear();
+                "The graphics component is ready.".to_owned()
+            }
             None if status.success() => {
                 self.updates.waiting.clear();
                 news::changed(&self.updates.before, &news::events(&self.versions))
@@ -392,6 +412,7 @@ impl Launcher {
         // The update may have changed the preset files.
         self.state.load();
         self.refresh();
+        self.inspect();
         match self.updates.after.take() {
             Some(After::Launch(task)) => self.run(task),
             Some(After::Close) => self.quit(),
@@ -473,6 +494,7 @@ impl Launcher {
                 Event::Chosen(folder) => self.set_game(folder),
                 Event::Told(text, problem) => self.message(&text, problem),
                 Event::Verified(path, result) => self.verified(&path, result),
+                Event::Inspected(components) => self.inspected(components),
                 Event::Prioritized(result) => self.prioritized(result),
             }
         }
@@ -582,6 +604,8 @@ fn connect(app: &Rc<RefCell<Launcher>>) {
         on_go_back_separate() => |mut app| app.ask_go_back(true);
         on_check_build() => |mut app| app.launch(Task::Check);
         on_prepare(first_uses) => |mut app, first_uses| app.launch(Task::Shaders { first_uses });
+        on_update_part(step) => |mut app, step: slint::SharedString| app.start_update(&["component", step.as_str()]);
+        on_stop_update() => |mut app| app.cancel_update();
         on_prioritize() => |app| app.prioritize();
         on_open_driver() => |mut app| app.show_driver();
         on_set_minimize(on) => |mut app, on| {

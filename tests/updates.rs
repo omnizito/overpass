@@ -42,7 +42,11 @@ cat program ours > "$CARGO_TARGET_DIR/release/pengvin"
 "#;
 const VI: &str = r#"#!/bin/bash
 cd "$(dirname "$0")"
-echo "$1${VI_CORE:+ new}" >> vi.log
+[ "$2" = --plan ] && { cat plan 2>/dev/null; [ ! -e fail-plan ]; exit; }
+echo "$1${VI_CORE:+ new}${2:+ $3}" >> vi.log
+[ "$3" = nouveau ] && [ -e fail-nouveau ] && exit 12
+[ -e slow-mesa ] && [ "$3" = mesa ] && { printf '[1/9] x\n[40/100] y\n' > .local/deps/mesa.log; sleep 1; }
+[ -z "$2" ] || exit 0
 [ "$1" = check ] && [ -e fail-check ] && exit 1
 [ "$1" = setup ] || exit 0
 [ -e stop ] && kill -TERM $PPID
@@ -480,6 +484,47 @@ fn check_only_announces() {
     let changes = project.versions.available().unwrap().changes.unwrap();
     assert!(changes.contains(&"Better two.".to_owned()));
     assert_eq!(project.in_use(), is("one", &project.first));
+}
+
+#[test]
+fn updates_old_components_by_itself() {
+    let project = Project::new();
+    let plan = "mesa     would build it\nnouveau  would fetch the source of linux-7.4\n";
+    project.write("plan", plan);
+    // Nothing is there yet, and an update does not add it.
+    project.update(&["auto"], 0);
+    assert!(project.calls("vi.log").is_empty());
+    for folder in [".local/deps/nvk-inst/lib", ".local/deps/nouveau/7.4.0"] {
+        fs::create_dir_all(project.root.join(folder)).unwrap();
+    }
+    project.write(".local/deps/nvk-inst/lib/libvulkan_nouveau.so", "");
+    project.write(".local/deps/nouveau/7.4.0/patches", "");
+    project.update(&["check"], 0);
+    assert!(project.calls("vi.log").is_empty(), "a check changes nothing");
+    let text = project.update(&["auto"], 0);
+    assert!(text.contains(r#"{"stage":"Updating Patched NVK""#), "{text}");
+    assert_eq!(project.calls("vi.log"), ["setup mesa", "setup nouveau"]);
+    // Not knowing is no reason to call the update a failure.
+    project.write("fail-plan", "");
+    project.update(&["auto"], 0);
+    project.remove("fail-plan");
+    // The game does not need the module, so its trouble is not one of the update.
+    project.write("fail-nouveau", "");
+    project.update(&["auto"], 0);
+    project.update(&["component", "nouveau"], 1);
+    assert!(project.versions.state().get("error").is_none());
+    project.write("plan", "mesa     current in here\nnouveau  current\n");
+    project.remove("vi.log");
+    project.update(&["auto"], 0);
+    assert!(project.calls("vi.log").is_empty());
+    project.write("slow-mesa", "");
+    let text = project.update(&["component", "mesa"], 0);
+    assert!(
+        text.contains(r#"{"stage":"Updating Patched NVK","percent":40}"#),
+        "{text}"
+    );
+    assert_eq!(project.calls("vi.log"), ["setup mesa"]);
+    project.update(&["component", "other"], 1);
 }
 
 #[test]

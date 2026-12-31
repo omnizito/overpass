@@ -7,11 +7,12 @@ use chrono::{DateTime, Local};
 use slint::{ComponentHandle, Model, SharedString, VecModel};
 
 use crate::archive;
+use crate::components::{Component, State};
 use crate::logs::{grouped, shader_stats, tail};
 use crate::options::{self, Entry, SECTIONS};
 use crate::report::median;
 use crate::settings::Preset;
-use crate::versions::short;
+use crate::versions::{Versions, short};
 
 use super::chart::{Chart, Series};
 use super::news::{self, Doing, Line};
@@ -21,7 +22,7 @@ use super::sessions::{self, FIGURES, Samples, compared, figures};
 use super::state::Page;
 use super::system::{self, Use};
 use super::text::{clock, date};
-use super::window::{self, Backup, Figure, Gauge, Place, Setting, Tick, Version};
+use super::window::{self, Backup, Figure, Gauge, Part, Place, Setting, Tick, Version};
 use super::{Choices, Launcher, list, names};
 
 const QUICK: [(&str, &str); 5] = [
@@ -43,6 +44,7 @@ pub struct Pages {
     sections: Rc<VecModel<SharedString>>,
     figures: Rc<VecModel<Figure>>,
     gauges: Rc<VecModel<Gauge>>,
+    parts: Rc<VecModel<Part>>,
     readings: Rc<VecModel<Figure>>,
     places: Rc<VecModel<Place>>,
     backups: Rc<VecModel<Backup>>,
@@ -119,6 +121,7 @@ impl Launcher {
         ui.set_options(Rc::clone(&pages.options).into());
         ui.set_sections(Rc::clone(&pages.sections).into());
         ui.set_figures(Rc::clone(&pages.figures).into());
+        ui.set_parts(Rc::clone(&pages.parts).into());
         ui.set_gauges(Rc::clone(&pages.gauges).into());
         ui.set_readings(Rc::clone(&pages.readings).into());
         ui.set_places(Rc::clone(&pages.places).into());
@@ -236,6 +239,7 @@ impl Launcher {
         ui.set_separate(version(news::describe_original(versions)));
         ui.set_separate_can_update(original.pending().is_some() || original.behind().is_some());
         ui.set_separate_can_go_back(original.back().is_some());
+        self.show_parts();
         self.show_start();
     }
 
@@ -820,6 +824,65 @@ impl Launcher {
             ];
             update(&self.pages.gauges, gauges.to_vec());
         }
+    }
+
+    // Graphics components
+
+    /// Ask PengVIn's setup how they are. It waits while something may be changing them.
+    pub fn inspect(&self) {
+        if cfg!(test) || self.page() != Page::Setup || self.runner.is_some() || self.updates.active() {
+            return;
+        }
+        let versions = Versions::new(self.state.folders.clone());
+        self.courier
+            .work(move || versions.components().ok().map(Event::Inspected));
+    }
+
+    pub(super) fn inspected(&mut self, components: Vec<(Component, State)>) {
+        self.components = components;
+        self.show_parts();
+    }
+
+    fn show_parts(&self) {
+        let updates = &self.updates;
+        let rows = self.components.iter().map(|&(component, state)| {
+            let busy = updates.active() && updates.stage.ends_with(component.title());
+            let note = match state {
+                _ if busy && updates.stopping => "Stopping…".to_owned(),
+                _ if busy => updates.percent.map_or_else(
+                    || "Updating…".to_owned(),
+                    |percent| format!("Updating… {percent}%"),
+                ),
+                State::Unsupported => "PengVIn does not support this Linux kernel yet.".to_owned(),
+                _ => {
+                    let state_now = match state {
+                        State::Current => "Up to date.",
+                        State::Old => "Update required.",
+                        _ => "Not installed.",
+                    };
+                    let what = match component {
+                        Component::Nvk => "The graphics driver the game uses.",
+                        Component::Nouveau => "Only needed after switching the GPU driver to Nouveau.",
+                    };
+                    format!("{state_now} {what}")
+                }
+            };
+            Part {
+                step: component.step().into(),
+                name: component.title().into(),
+                note: note.into(),
+                action: match state {
+                    State::Old => "Update",
+                    State::Missing => "Install",
+                    _ => "",
+                }
+                .into(),
+                busy,
+                stopping: updates.stopping,
+                value: updates.percent.map_or(-1.0, |percent| percent as f32 / 100.0),
+            }
+        });
+        update(&self.pages.parts, rows.collect());
     }
 
     // CPU priority

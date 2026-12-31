@@ -14,6 +14,7 @@ use indexmap::IndexMap;
 use rustix::thread::{CpuSet, sched_getaffinity, sched_setaffinity};
 
 use crate::benchmark;
+use crate::components::Component;
 use crate::folders::Folders;
 use crate::logs::pattern;
 use crate::options::{self, Options};
@@ -106,6 +107,12 @@ pub struct Arguments {
     /// Prepare only recorded pipelines, with shaders
     #[arg(long)]
     first_uses: bool,
+    /// Set up only this component, more than one is fine
+    #[arg(long = "step", value_enum, value_name = "COMPONENT")]
+    steps: Vec<Component>,
+    /// Say what setup would do, and change nothing
+    #[arg(long)]
+    plan: bool,
 }
 
 fn check_files(base: &Path, names: &[&str]) -> Outcome {
@@ -459,8 +466,12 @@ impl<'a> Session<'a> {
     }
 
     /// Setup does not take the game's folder.
-    fn setup(&self) -> Outcome {
-        let mut args = self.arguments(&["setup"], &[]);
+    fn setup(&self, steps: &[Component], plan: bool) -> Outcome {
+        let mut after: Vec<_> = steps.iter().map(|component| component.step()).collect();
+        if plan {
+            after.push("--dry-run");
+        }
+        let mut args = self.arguments(&["setup"], &after);
         args.retain(|arg| arg != "--game" && arg != self.game.as_os_str());
         self.programs.run(&self.core, &args)
     }
@@ -589,10 +600,15 @@ pub fn run(folders: &Folders, args: &Arguments) -> Outcome {
         .append(true)
         .create(true)
         .open(folders.local().join("session.lock"))?;
-    match lock.try_lock() {
-        Ok(()) => {}
-        Err(TryLockError::WouldBlock) => return Err("Another instance is active in this folder.".into()),
-        Err(TryLockError::Error(error)) => return Err(error.into()),
+    // A plan changes nothing, so it neither waits for the game nor keeps it from starting.
+    if !(args.command == Action::Setup && args.plan) {
+        match lock.try_lock() {
+            Ok(()) => {}
+            Err(TryLockError::WouldBlock) => {
+                return Err("Another instance is active in this folder.".into());
+            }
+            Err(TryLockError::Error(error)) => return Err(error.into()),
+        }
     }
     check_build(folders, args.command, &gpu)?;
     let session = Session::new(folders, args, &options, saves, gpu)?;
@@ -600,7 +616,7 @@ pub fn run(folders: &Folders, args: &Arguments) -> Outcome {
         Action::Play => session.play(),
         Action::Check => session.check(),
         Action::Shaders => session.shaders(args.first_uses),
-        Action::Setup => session.setup(),
+        Action::Setup => session.setup(&args.steps, args.plan),
         Action::Benchmark => session.benchmark(),
     }
 }

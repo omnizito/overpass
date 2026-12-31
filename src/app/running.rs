@@ -17,6 +17,8 @@ use crate::versions::{MARK, STOPPED};
 
 use super::sessions::Samples;
 use super::system::Reading;
+use crate::components::{Component, State};
+
 use super::window::{self, MainWindow};
 
 /// What other threads send to the window.
@@ -33,6 +35,8 @@ pub enum Event {
     Told(String, bool),
     /// The check of a backup: its path and what it found.
     Verified(PathBuf, Result<usize, &'static str>),
+    /// How the graphics components are.
+    Inspected(Vec<(Component, State)>),
     /// The answer of the CPU priority service, or None when the password was not given.
     Prioritized(Result<(), Option<String>>),
 }

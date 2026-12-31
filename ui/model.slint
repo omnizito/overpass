@@ -33,6 +33,8 @@ export struct Chart {
 export struct Session { title: string, note: string, problem: bool }
 export struct Figure { name: string, value: string }
 export struct Version { name: string, text: string, problem: bool }
+// A graphics component. The action is empty when there is nothing to do.
+export struct Part { step: string, name: string, note: string, action: string, busy: bool, stopping: bool, value: float }
 export struct Gauge { name: string, text: string, value: float }
 export struct Place { title: string, note: string }
 export struct Backup { name: string, note: string }
@@ -163,6 +165,7 @@ export global App {
     in property <bool> preparing;
     in property <float> prepared;
     in property <string> shader-note;
+    in property <[Part]> parts;
     in property <string> priority-note;
     in property <bool> can-prioritize;
     in property <bool> minimize;
@@ -176,6 +179,8 @@ export global App {
     callback go-back-separate();
     callback check-build();
     callback prepare(bool);
+    callback update-part(string);
+    callback stop-update();
     callback prioritize();
     callback open-driver();
     callback set-minimize(bool);

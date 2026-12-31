@@ -145,6 +145,33 @@ export component SetupPage inherits HorizontalLayout {
             }
         }
 
+        if App.parts.length > 0: Section { title: "Graphics components"; }
+        for part[index] in App.parts: VerticalLayout {
+            spacing: 14px;
+            if index > 0: Rule { }
+            Described {
+                title: part.name;
+                note: part.note;
+                if part.busy: Middle {
+                    Button {
+                        text: "Cancel";
+                        description: part.name;
+                        enabled: !part.stopping;
+                        clicked => { App.stop-update(); }
+                    }
+                }
+                if !part.busy && part.action != "": Middle {
+                    Button {
+                        text: part.action;
+                        description: part.name;
+                        enabled: root.idle;
+                        clicked => { App.update-part(part.step); }
+                    }
+                }
+            }
+            if part.busy: Meter { value: part.value; }
+        }
+
         Section { title: "Game runtime"; }
         Described {
             title: "Check the build";
